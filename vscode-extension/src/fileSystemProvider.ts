@@ -1179,14 +1179,14 @@ reference: the dashboard supplies its owning entity ID for that field.
 | table | columns: string[], rows: object[]; optional defaultSort, fullRepoNames |
 | line | labels: string[], datasets: Dataset[]; optional options, summaryText, infoText, partial, controls |
 | bar / barChart | labels: string[], datasets: Dataset[]; optional options. A simple items: [{label, value}] payload is also supported. |
-| doughnut | labels: string[], datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]; optional layout: "flat" renders the first dataset as a proportional horizontal bar, layout: "large-legend" shows the doughnut beside a detail table configured with legendLabel and legendColumns: [{label, values}], note, centerValue, centerLabel |
+| doughnut | labels: string[], datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]; optional layout: "flat" renders the first dataset as a proportional horizontal bar, layout: "large-legend" shows the doughnut beside a detail table configured with legendLabel and legendColumns: [{label, values, total?}]. Set a column total to false to omit its total, or provide a string or number for an explicit total. Also supports note, centerValue, centerLabel. |
 | scatter | datasets: [{label?, data: [{x, y}], ...style}]; optional options |
 | sankey | datasets: [{data: [{from, to, flow, count?}], color?, colorMode?, labels?, priority?, column?, minFlow?, nodeWidth?}] |
 | stages | transfers: [{from, to, hours}]; optional total, note |
 | stagedoughnut | stages: [{label, value}]; optional resolvedCount, note |
 | knots | stages: [{label, value, icon?}] |
 | info | message: string |
-| text | Callout layout (default): headline: string, bullets: string[]; card layout: layout: "cards", title: string, cards: [{badge?, title?, subtitle?, text?}]. Both layouts accept tone: "info" | "success" | "warning" | "danger". |
+| text | Callout layout (default): headline: string, bullets: string[]; card layout: layout: "cards", title: string, cards: [{badge?, title?, subtitle?, text?}]. Both layouts accept a tone of info, success, warning, or danger. |
 
 Dataset fields use the Chart.js-style names used by existing workflows: label, data, backgroundColor, borderColor, borderWidth, borderDash, pointStyle, pointRadius, pointHoverRadius, fill, tension, stepped, spanGaps, hidden, order, xAxisID, and yAxisID. Cartesian options supports indexAxis, scales, and plugins (legend, tooltip, title, and datalabels). Unknown fields are ignored.
 

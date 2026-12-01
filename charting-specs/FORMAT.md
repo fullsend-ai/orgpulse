@@ -60,6 +60,10 @@ data: {
     borderWidth: 2,
     hoverOffset: 4
   }],
+  // Optional: "flat" renders a proportional bar; "large-legend" adds a detail table.
+  layout: "large-legend",
+  legendLabel: "Status",
+  legendColumns: [{ label: "Count", values: [85, 15], total: true }],
   extra: { ... }  // optional, see Extra Data below
 }
 options: {
@@ -69,6 +73,32 @@ options: {
     tooltip: { callbacks: { label: function } },
     datalabels: { ... }
   }
+}
+```
+
+For `layout: "large-legend"`, each `legendColumns` entry supplies a detail
+column aligned to `labels`. Numeric columns receive a computed total by
+default. Set `total: false` to omit it, or provide a string or number to show
+an explicit total.
+
+### `text`
+
+Workflow-backed text panel. The default callout layout uses a heading and
+bullets; the card layout presents a grid of small detail cards.
+
+```javascript
+data: {
+  headline: "Release readiness",
+  bullets: ["All critical work is complete"],
+  tone: "success" // info, success, warning, or danger
+}
+```
+
+```javascript
+data: {
+  layout: "cards",
+  title: "Release checks",
+  cards: [{ badge: "Ready", title: "Documentation", subtitle: "Published" }]
 }
 ```
 

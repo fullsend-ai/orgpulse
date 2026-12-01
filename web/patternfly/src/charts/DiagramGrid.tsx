@@ -389,10 +389,8 @@ export default function DiagramGrid({
           const state = states[id]
           if (!state) return null
           const s = diagram.span === 2 || diagram.span === 3 ? diagram.span : undefined
-          const compact = state.type === 'doughnut' && (state.data as { layout?: unknown } | null)?.layout === 'flat'
-          if (state.data !== null && state.type === 'text') {
-            return <TextBox key={id} data={state.data as TextBoxData} span={s} />
-          }
+          const compact = (state.type === 'doughnut' && (state.data as { layout?: unknown } | null)?.layout === 'flat')
+            || state.type === 'text'
 
           return (
             <DiagramCard

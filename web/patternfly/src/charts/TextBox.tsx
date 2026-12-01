@@ -23,18 +23,20 @@ function cards(value: unknown): TextBoxCard[] {
   return value.filter((item): item is TextBoxCard => !!item && typeof item === 'object')
 }
 
-export default function TextBox({ data, span }: { data: TextBoxData; span?: number }) {
+export default function TextBox({ data }: { data: TextBoxData }) {
   const layout = data.layout === 'cards' ? 'cards' : 'callout'
   const tone = ['info', 'success', 'warning', 'danger'].includes(data.tone || '') ? data.tone : 'info'
-  const spanClass = span === 2 ? ' text-box--span-2' : span === 3 ? ' text-box--span-3' : ''
   const bulletItems = Array.isArray(data.bullets) ? data.bullets.filter((item): item is string => typeof item === 'string' && item.trim() !== '') : []
   const cardItems = cards(data.cards)
+  const heading = layout === 'cards' ? text(data.title) : text(data.headline)
+
+  if (!heading && bulletItems.length === 0 && cardItems.length === 0) return null
 
   return (
-    <section className={`text-box text-box--${layout} text-box--${tone}${spanClass}`}>
+    <section className={`text-box text-box--${layout} text-box--${tone}`} aria-label={`${tone} message${heading ? `: ${heading}` : ''}`}>
       {layout === 'cards' ? (
         <>
-          {text(data.title) && <h2 className="text-box__title">{text(data.title)}</h2>}
+          {heading && <div className="text-box__title">{heading}</div>}
           <div className="text-box__cards">
             {cardItems.map((card, index) => (
               <article className="text-box__card" key={`${card.title || 'card'}-${index}`}>
@@ -50,7 +52,7 @@ export default function TextBox({ data, span }: { data: TextBoxData; span?: numb
         </>
       ) : (
         <>
-          {text(data.headline) && <h2 className="text-box__headline">{text(data.headline)}</h2>}
+          {heading && <div className="text-box__headline">{heading}</div>}
           {bulletItems.length > 0 && (
             <ul className="text-box__bullets">
               {bulletItems.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}

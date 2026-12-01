@@ -15,7 +15,7 @@ interface DoughnutData {
   datasets?: Record<string, unknown>[]
   layout?: string
   legendLabel?: string
-  legendColumns?: Array<{ label?: string; values?: unknown[] }>
+  legendColumns?: Array<{ label?: string; values?: unknown[]; total?: boolean | string | number }>
   note?: string
   centerValue?: string | number
   centerLabel?: string
@@ -113,12 +113,24 @@ export function doughnutOption(cfg: DoughnutConfig, size: ChartSize): EChartsCor
 
 const percentOf = (value: number, total: number) => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0)
 
-function flatDoughnutOption(data: DoughnutData, size: ChartSize): EChartsCoreOption {
+function contrastText(color: string | undefined): string {
+  const hex = color?.match(/^#([\da-f]{3}|[\da-f]{6})$/i)?.[1]
+  const rgb = color?.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i)
+  const source = hex
+    ? (hex.length === 3 ? hex.split('').map(value => value + value).join('') : hex).match(/../g)?.map(value => Number.parseInt(value, 16))
+    : rgb?.slice(1).map(Number)
+  if (!source) return '#151515'
+  const channels = source.map(channel => {
+    const value = channel / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722 > 0.179 ? '#151515' : '#ffffff'
+}
+
+function flatDoughnutOption(data: DoughnutData): EChartsCoreOption {
   const dataset = (data.datasets || [])[0] as Obj | undefined
   const values = ((dataset?.data as unknown[]) || []).map(value => Number(value) || 0)
   const total = sum(values)
-  const legend = { icon: 'circle', fontSize: 12, itemGap: 10, itemWidth: 8, itemHeight: 8 }
-  const legendH = legendHeight(data.labels || [], size.width, legend)
 
   return {
     textStyle: { fontFamily: 'inherit' },
@@ -131,22 +143,10 @@ function flatDoughnutOption(data: DoughnutData, size: ChartSize): EChartsCoreOpt
         return `${p.marker}${escapeHtml(`${label}: ${percentOf(values[index] || 0, total)}%`)}`
       },
     },
-    grid: { top: 8, right: 0, bottom: legendH + 8, left: 0 },
+    grid: { top: 4, right: 0, bottom: 4, left: 0 },
     xAxis: { type: 'value', max: 100, show: false },
     yAxis: { type: 'category', data: [''], show: false },
-    legend: {
-      show: (data.labels || []).length > 0,
-      data: data.labels || [],
-      left: 0,
-      bottom: 0,
-      width: Math.max(size.width, 1),
-      height: legendH,
-      icon: legend.icon,
-      itemWidth: legend.itemWidth,
-      itemHeight: legend.itemHeight,
-      itemGap: legend.itemGap,
-      textStyle: { color: TEXT_COLOR, fontSize: legend.fontSize },
-    },
+    legend: { show: false },
     series: values.map((value, index) => ({
       type: 'bar',
       name: data.labels?.[index] || '',
@@ -155,7 +155,7 @@ function flatDoughnutOption(data: DoughnutData, size: ChartSize): EChartsCoreOpt
       label: {
         show: percentOf(value, total) >= 10,
         position: 'inside',
-        color: '#151515',
+        color: contrastText(pick(dataset?.backgroundColor, index)),
         fontSize: 12,
         formatter: `${percentOf(value, total)}%`,
       },
@@ -212,37 +212,81 @@ function formatLegendValue(value: unknown): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(number)
 }
 
+function legendTotal(column: NonNullable<DoughnutData['legendColumns']>[number]): unknown {
+  if (typeof column.total === 'string' || typeof column.total === 'number') return column.total
+  if (column.total === false) return '—'
+  const values = (column.values || []).filter(value => value !== null && value !== undefined && value !== '')
+  const numbers = values.map(legendNumber)
+  return values.length > 0 && numbers.every((value): value is number => value !== null)
+    ? sum(numbers)
+    : '—'
+}
+
+function FlatLegend({ data }: { data: DoughnutData }) {
+  const dataset = (data.datasets || [])[0] as Obj | undefined
+  const values = ((dataset?.data as unknown[]) || []).map(value => Number(value) || 0)
+  const total = sum(values)
+
+  return (
+    <ul className="flat-doughnut-legend" aria-label="Chart values">
+      {(data.labels || []).map((label, index) => (
+        <li key={`${label}-${index}`}>
+          <i style={{ backgroundColor: pick(dataset?.backgroundColor, index) }} />
+          <span>{label}</span>
+          <strong>{percentOf(values[index] || 0, total)}%</strong>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function chartAriaLabel(data: DoughnutData): string {
+  const values = (((data.datasets || [])[0] as Obj | undefined)?.data as unknown[] || []).map(value => Number(value) || 0)
+  const total = sum(values)
+  const items = (data.labels || []).map((label, index) => `${label}: ${percentOf(values[index] || 0, total)}%`)
+  return `Doughnut chart${items.length > 0 ? `, ${items.join(', ')}` : ': no data'}`
+}
+
 function LargeLegend({ data }: { data: DoughnutData }) {
   const dataset = (data.datasets || [])[0] as Obj | undefined
   const labels = data.labels || []
   const columns = data.legendColumns && data.legendColumns.length > 0
     ? data.legendColumns
     : [{ label: 'Value', values: dataset?.data as unknown[] }]
-  const rowStyle = { gridTemplateColumns: `minmax(180px, 1fr) repeat(${columns.length}, minmax(80px, 0.22fr))` }
 
   return (
     <div className="doughnut-large-legend__table">
-      <div className="doughnut-large-legend__row doughnut-large-legend__row--header" style={rowStyle}>
-        <span>{data.legendLabel || 'Label'}</span>
-        {columns.map((column, index) => <span key={`${column.label || 'value'}-${index}`}>{column.label || 'Value'}</span>)}
-      </div>
-      {labels.map((label, index) => (
-        <div className="doughnut-large-legend__row" key={`${label}-${index}`} style={rowStyle}>
-          <span className="doughnut-large-legend__label">
-            <i style={{ backgroundColor: pick(dataset?.backgroundColor, index) }} />
-            {label}
-          </span>
-          {columns.map((column, columnIndex) => (
-            <span key={`${label}-${columnIndex}`}>{formatLegendValue(column.values?.[index])}</span>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{data.legendLabel || 'Label'}</th>
+            {columns.map((column, index) => <th scope="col" key={`${column.label || 'value'}-${index}`}>{column.label || 'Value'}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {labels.map((label, index) => (
+            <tr key={`${label}-${index}`}>
+              <th scope="row">
+                <span className="doughnut-large-legend__label">
+                  <i style={{ backgroundColor: pick(dataset?.backgroundColor, index) }} />
+                  {label}
+                </span>
+              </th>
+              {columns.map((column, columnIndex) => (
+                <td key={`${label}-${columnIndex}`}>{formatLegendValue(column.values?.[index])}</td>
+              ))}
+            </tr>
           ))}
-        </div>
-      ))}
-      <div className="doughnut-large-legend__row doughnut-large-legend__row--total" style={rowStyle}>
-        <strong>Total</strong>
-        {columns.map((column, index) => (
-          <strong key={`total-${index}`}>{formatLegendValue((column.values || []).reduce<number>((total, value) => total + (legendNumber(value) || 0), 0))}</strong>
-        ))}
-      </div>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            {columns.map((column, index) => (
+              <td key={`total-${index}`}>{formatLegendValue(legendTotal(column))}</td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
     </div>
   )
 }
@@ -252,7 +296,7 @@ export default function DoughnutChart({ data }: { data: DoughnutData }) {
   const largeLegend = data.layout === 'large-legend'
   const ref = useEChart(
     (size) => {
-      if (flat) return flatDoughnutOption(data, size)
+      if (flat) return flatDoughnutOption(data)
       return doughnutOption(
         {
           labels: data.labels || [],
@@ -273,19 +317,20 @@ export default function DoughnutChart({ data }: { data: DoughnutData }) {
     [data, flat, largeLegend],
   )
 
-  if (largeLegend) {
-    return (
-      <div className="doughnut-large-legend">
-        <div className="doughnut-large-legend__chart" ref={ref} />
-        <LargeLegend data={data} />
-      </div>
-    )
-  }
-
   return (
     <>
-      <div className={`doughnut-diagram${flat ? ' doughnut-diagram--flat' : ''}`} ref={ref} />
-      {data.note && <div className="doughnut-note">{data.note}</div>}
+      <div className={`doughnut-diagram${flat ? ' doughnut-diagram--flat' : ''}${largeLegend ? ' doughnut-diagram--large-legend' : ''}`}>
+        <div
+          className="doughnut-diagram__chart"
+          ref={ref}
+          role="img"
+          aria-label={chartAriaLabel(data)}
+        />
+        {flat && <FlatLegend data={data} />}
+        {largeLegend && <LargeLegend data={data} />}
+        {largeLegend && data.note && <div className="doughnut-note">{data.note}</div>}
+      </div>
+      {!largeLegend && data.note && <div className="doughnut-note">{data.note}</div>}
     </>
   )
 }

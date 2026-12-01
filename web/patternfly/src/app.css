@@ -1572,6 +1572,8 @@
 
 .diagram-card.diagram-card--compact:has(.doughnut-diagram--flat) .diagram-card__content {
   flex: none;
+  min-height: 0;
+  padding: 12px 20px 8px;
 }
 
 .doughnut-diagram--flat {

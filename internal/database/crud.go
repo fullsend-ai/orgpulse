@@ -47,30 +47,32 @@ type TeamProductLink struct {
 }
 
 type DashboardRow struct {
-	AutoID         int64        `json:"auto_id,omitempty"`
-	OwnerType      string       `json:"owner_type"`
-	OwnerID        string       `json:"owner_id"`
-	DashboardID    string       `json:"dashboard_id"`
-	Type           string       `json:"type"`
-	Title          string       `json:"title"`
-	Description    string       `json:"description,omitempty"`
-	ChatURL        string       `json:"chat_url,omitempty"`
-	AIAnalyticsURL string       `json:"ai_analytics_url,omitempty"`
-	DefaultSource  string       `json:"default_source,omitempty"`
-	ConnectionID   string       `json:"connection_id,omitempty"`
-	JiraProject    string       `json:"jira_project,omitempty"`
-	Icon           string       `json:"icon,omitempty"`
-	Category       string       `json:"category,omitempty"`
-	Diagrams       []DiagramRow `json:"diagrams,omitempty"`
+	AutoID         int64           `json:"auto_id,omitempty"`
+	OwnerType      string          `json:"owner_type"`
+	OwnerID        string          `json:"owner_id"`
+	DashboardID    string          `json:"dashboard_id"`
+	Type           string          `json:"type"`
+	Title          string          `json:"title"`
+	Description    string          `json:"description,omitempty"`
+	ChatURL        string          `json:"chat_url,omitempty"`
+	AIAnalyticsURL string          `json:"ai_analytics_url,omitempty"`
+	DefaultSource  string          `json:"default_source,omitempty"`
+	ConnectionID   string          `json:"connection_id,omitempty"`
+	JiraProject    string          `json:"jira_project,omitempty"`
+	Icon           string          `json:"icon,omitempty"`
+	Category       string          `json:"category,omitempty"`
+	Config         json.RawMessage `json:"config,omitempty"`
+	Diagrams       []DiagramRow    `json:"diagrams,omitempty"`
 }
 
 type DiagramRow struct {
 	AutoID           int64           `json:"auto_id,omitempty"`
 	Position         int             `json:"position"`
 	Type             string          `json:"type"`
-	Endpoint         string          `json:"endpoint"`
+	Endpoint         string          `json:"endpoint,omitempty"`
 	Span             *int            `json:"span,omitempty"`
 	Title            string          `json:"title,omitempty"`
+	Text             string          `json:"text,omitempty"`
 	AIAnalytics      bool            `json:"ai_analytics"`
 	Description      string          `json:"description,omitempty"`
 	DocumentationURL string          `json:"documentation_url,omitempty"`
@@ -206,7 +208,9 @@ type WorkflowRow struct {
 	Name              string             `json:"name"`
 	Description       string             `json:"description,omitempty"`
 	InputScript       string             `json:"input_script"`
+	PullDataScript    string             `json:"pull_data_script,omitempty"`
 	OutputScript      string             `json:"output_script"`
+	Settings          string             `json:"settings,omitempty"`
 	TestInput         string             `json:"test_input,omitempty"`
 	Tests             []WorkflowTestCase `json:"tests,omitempty"`
 	Version           int                `json:"version"`
@@ -221,19 +225,21 @@ type WorkflowRow struct {
 }
 
 type WorkflowVersionRow struct {
-	ID           int64              `json:"id,omitempty"`
-	WorkflowID   int64              `json:"workflow_id"`
-	Version      int                `json:"version"`
-	Name         string             `json:"name"`
-	Description  string             `json:"description,omitempty"`
-	InputScript  string             `json:"input_script"`
-	OutputScript string             `json:"output_script"`
-	TestInput    string             `json:"test_input,omitempty"`
-	Tests        []WorkflowTestCase `json:"tests,omitempty"`
-	Queries      []WorkflowQueryRow `json:"queries,omitempty"`
-	PublishNote  string             `json:"publish_note,omitempty"`
-	Production   bool               `json:"production"`
-	PublishedAt  string             `json:"published_at,omitempty"`
+	ID             int64              `json:"id,omitempty"`
+	WorkflowID     int64              `json:"workflow_id"`
+	Version        int                `json:"version"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description,omitempty"`
+	InputScript    string             `json:"input_script"`
+	PullDataScript string             `json:"pull_data_script,omitempty"`
+	OutputScript   string             `json:"output_script"`
+	Settings       string             `json:"settings,omitempty"`
+	TestInput      string             `json:"test_input,omitempty"`
+	Tests          []WorkflowTestCase `json:"tests,omitempty"`
+	Queries        []WorkflowQueryRow `json:"queries,omitempty"`
+	PublishNote    string             `json:"publish_note,omitempty"`
+	Production     bool               `json:"production"`
+	PublishedAt    string             `json:"published_at,omitempty"`
 }
 
 // --------------- Orgs ---------------
@@ -681,7 +687,7 @@ func (s *MySQLStore) ListDashboardRows(ctx context.Context, ownerType, ownerID s
 		        COALESCE(description, ''), COALESCE(chat_url, ''),
 		        COALESCE(ai_analytics_url, ''), COALESCE(default_source, ''),
 		        COALESCE(connection_id, ''), COALESCE(jira_project, ''),
-		        COALESCE(icon, ''), COALESCE(category, '')
+		        COALESCE(icon, ''), COALESCE(category, ''), config
 		 FROM dashboards WHERE owner_type=? AND owner_id=? ORDER BY id`,
 		ownerType, ownerID)
 	if err != nil {
@@ -692,12 +698,14 @@ func (s *MySQLStore) ListDashboardRows(ctx context.Context, ownerType, ownerID s
 	var out []DashboardRow
 	for rows.Next() {
 		var r DashboardRow
+		var config []byte
 		if err := rows.Scan(&r.AutoID, &r.OwnerType, &r.OwnerID, &r.DashboardID,
 			&r.Type, &r.Title, &r.Description, &r.ChatURL, &r.AIAnalyticsURL,
 			&r.DefaultSource, &r.ConnectionID, &r.JiraProject,
-			&r.Icon, &r.Category); err != nil {
+			&r.Icon, &r.Category, &config); err != nil {
 			return nil, err
 		}
+		r.Config = dashboardConfigFromDB(config)
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -714,23 +722,25 @@ func (s *MySQLStore) ListDashboardRows(ctx context.Context, ownerType, ownerID s
 
 func (s *MySQLStore) GetDashboardRow(ctx context.Context, id int64) (*DashboardRow, error) {
 	var r DashboardRow
+	var config []byte
 	err := s.db.QueryRowContext(ctx,
 		`SELECT id, owner_type, owner_id, dashboard_id, type, title,
 		        COALESCE(description, ''), COALESCE(chat_url, ''),
 		        COALESCE(ai_analytics_url, ''), COALESCE(default_source, ''),
 		        COALESCE(connection_id, ''), COALESCE(jira_project, ''),
-		        COALESCE(icon, ''), COALESCE(category, '')
+		        COALESCE(icon, ''), COALESCE(category, ''), config
 		 FROM dashboards WHERE id=?`, id).
 		Scan(&r.AutoID, &r.OwnerType, &r.OwnerID, &r.DashboardID,
 			&r.Type, &r.Title, &r.Description, &r.ChatURL, &r.AIAnalyticsURL,
 			&r.DefaultSource, &r.ConnectionID, &r.JiraProject,
-			&r.Icon, &r.Category)
+			&r.Icon, &r.Category, &config)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	r.Config = dashboardConfigFromDB(config)
 	if err := s.loadDashboardChildren(ctx, &r); err != nil {
 		return nil, err
 	}
@@ -739,7 +749,7 @@ func (s *MySQLStore) GetDashboardRow(ctx context.Context, id int64) (*DashboardR
 
 func (s *MySQLStore) loadDashboardChildren(ctx context.Context, d *DashboardRow) error {
 	diagRows, err := s.db.QueryContext(ctx,
-		`SELECT id, position, type, endpoint, span, COALESCE(title, ''),
+		`SELECT id, position, type, endpoint, span, COALESCE(title, ''), COALESCE(text, ''),
 		        ai_analytics, COALESCE(description, ''), COALESCE(documentation_url, ''), params
 		 FROM diagrams WHERE dashboard_id=? ORDER BY position`, d.AutoID)
 	if err != nil {
@@ -751,7 +761,7 @@ func (s *MySQLStore) loadDashboardChildren(ctx context.Context, d *DashboardRow)
 		var spanN sql.NullInt64
 		var params []byte
 		if err := diagRows.Scan(&dr.AutoID, &dr.Position, &dr.Type, &dr.Endpoint,
-			&spanN, &dr.Title, &dr.AIAnalytics, &dr.Description, &dr.DocumentationURL, &params); err != nil {
+			&spanN, &dr.Title, &dr.Text, &dr.AIAnalytics, &dr.Description, &dr.DocumentationURL, &params); err != nil {
 			return err
 		}
 		dr.Params = diagramParamsFromDB(params)
@@ -776,13 +786,13 @@ func (s *MySQLStore) CreateDashboard(ctx context.Context, input DashboardRow) (i
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO dashboards (owner_type, owner_id, dashboard_id, type, title,
 		        description, chat_url, ai_analytics_url, default_source,
-		        connection_id, jira_project, icon, category)
+		        connection_id, jira_project, icon, category, config)
 		 VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
-		        NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
+		        NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?)`,
 		input.OwnerType, input.OwnerID, input.DashboardID, input.Type, input.Title,
 		input.Description, input.ChatURL, input.AIAnalyticsURL,
 		input.DefaultSource, input.ConnectionID, input.JiraProject,
-		input.Icon, input.Category)
+		input.Icon, input.Category, dashboardConfigToDB(input.Config))
 	if err != nil {
 		return 0, err
 	}
@@ -811,12 +821,12 @@ func (s *MySQLStore) UpdateDashboard(ctx context.Context, id int64, input Dashbo
 		        description=NULLIF(?, ''), chat_url=NULLIF(?, ''),
 		        ai_analytics_url=NULLIF(?, ''), default_source=NULLIF(?, ''),
 		        connection_id=NULLIF(?, ''), jira_project=NULLIF(?, ''),
-		        icon=NULLIF(?, ''), category=NULLIF(?, '')
+		        icon=NULLIF(?, ''), category=NULLIF(?, ''), config=?
 		 WHERE id=?`,
 		input.DashboardID, input.Type, input.Title,
 		input.Description, input.ChatURL, input.AIAnalyticsURL,
 		input.DefaultSource, input.ConnectionID, input.JiraProject,
-		input.Icon, input.Category, id)
+		input.Icon, input.Category, dashboardConfigToDB(input.Config), id)
 	if err != nil {
 		return err
 	}
@@ -846,9 +856,9 @@ func (s *MySQLStore) UpdateDashboard(ctx context.Context, id int64, input Dashbo
 func insertDashboardChildren(ctx context.Context, tx *sql.Tx, dashID int64, input DashboardRow) error {
 	for _, d := range input.Diagrams {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO diagrams (dashboard_id, position, type, endpoint, span, title, ai_analytics, description, documentation_url, params)
-			 VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
-			dashID, d.Position, d.Type, d.Endpoint, d.Span, d.Title, d.AIAnalytics, d.Description, d.DocumentationURL,
+			`INSERT INTO diagrams (dashboard_id, position, type, endpoint, span, title, text, ai_analytics, description, documentation_url, params)
+			 VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
+			dashID, d.Position, d.Type, d.Endpoint, d.Span, d.Title, d.Text, d.AIAnalytics, d.Description, d.DocumentationURL,
 			diagramParamsToDB(d.Params)); err != nil {
 			return err
 		}
@@ -868,6 +878,20 @@ func diagramParamsFromDB(b []byte) json.RawMessage {
 		return nil
 	}
 	return json.RawMessage(b)
+}
+
+func dashboardConfigToDB(config json.RawMessage) any {
+	if len(config) == 0 || string(config) == "null" {
+		return nil
+	}
+	return string(config)
+}
+
+func dashboardConfigFromDB(config []byte) json.RawMessage {
+	if len(config) == 0 || string(config) == "null" {
+		return nil
+	}
+	return json.RawMessage(config)
 }
 
 func (s *MySQLStore) DeleteDashboard(ctx context.Context, id int64) error {
@@ -1283,6 +1307,7 @@ func (s *MySQLStore) ClearConfig(ctx context.Context) error {
 		"canned_scripts",
 		"json_schemas",
 		"workflows",
+		"workflow_tokens",
 		"entity_config",
 		"org_products",
 		"product_teams",
@@ -2064,7 +2089,7 @@ func (s *MySQLStore) DeleteStoredProcedure(ctx context.Context, id int64) error 
 
 func (s *MySQLStore) ListWorkflowRows(ctx context.Context) ([]WorkflowRow, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT w.id, w.name, COALESCE(w.description, ''), w.input_script, w.output_script,
+		`SELECT w.id, w.name, COALESCE(w.description, ''), w.input_script, COALESCE(w.pull_data_script, ''), w.output_script, COALESCE(w.settings, ''),
 		        w.test_input, COALESCE(w.tests, ''), w.version, w.draft IS NOT NULL,
 		        COALESCE((SELECT version FROM workflow_versions WHERE workflow_id = w.id AND production = TRUE LIMIT 1), 0),
 		        w.archived, w.created_at, w.updated_at
@@ -2078,7 +2103,7 @@ func (s *MySQLStore) ListWorkflowRows(ctx context.Context) ([]WorkflowRow, error
 		var r WorkflowRow
 		var createdAt, updatedAt sql.NullTime
 		var testsStr string
-		if err := rows.Scan(&r.ID, &r.Name, &r.Description, &r.InputScript, &r.OutputScript,
+		if err := rows.Scan(&r.ID, &r.Name, &r.Description, &r.InputScript, &r.PullDataScript, &r.OutputScript, &r.Settings,
 			&r.TestInput, &testsStr, &r.Version, &r.HasDraft, &r.ProductionVersion, &r.Archived, &createdAt, &updatedAt); err != nil {
 			return nil, err
 		}
@@ -2111,12 +2136,12 @@ func (s *MySQLStore) GetWorkflowRow(ctx context.Context, id int64) (*WorkflowRow
 	var createdAt, updatedAt sql.NullTime
 	var draftStr, testsStr string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT w.id, w.name, COALESCE(w.description, ''), w.input_script, w.output_script,
+		`SELECT w.id, w.name, COALESCE(w.description, ''), w.input_script, COALESCE(w.pull_data_script, ''), w.output_script, COALESCE(w.settings, ''),
 		        w.test_input, COALESCE(w.tests, ''), w.version, COALESCE(w.draft, ''),
 		        COALESCE((SELECT version FROM workflow_versions WHERE workflow_id = w.id AND production = TRUE LIMIT 1), 0),
 		        w.archived, w.created_at, w.updated_at
 		 FROM workflows w WHERE w.id=?`, id).
-		Scan(&r.ID, &r.Name, &r.Description, &r.InputScript, &r.OutputScript,
+		Scan(&r.ID, &r.Name, &r.Description, &r.InputScript, &r.PullDataScript, &r.OutputScript, &r.Settings,
 			&r.TestInput, &testsStr, &r.Version, &draftStr, &r.ProductionVersion, &r.Archived, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -2145,7 +2170,9 @@ func (s *MySQLStore) GetWorkflowRow(ctx context.Context, id int64) (*WorkflowRow
 			r.Name = draft.Name
 			r.Description = draft.Description
 			r.InputScript = draft.InputScript
+			r.PullDataScript = draft.PullDataScript
 			r.OutputScript = draft.OutputScript
+			r.Settings = draft.Settings
 			r.TestInput = draft.TestInput
 			r.Tests = draft.Tests
 			if draft.Queries != nil {
@@ -2161,10 +2188,10 @@ func (s *MySQLStore) GetWorkflowByName(ctx context.Context, name string) (*Workf
 	var createdAt, updatedAt sql.NullTime
 	var testsStr string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, COALESCE(description, ''), input_script, output_script,
+		`SELECT id, name, COALESCE(description, ''), input_script, COALESCE(pull_data_script, ''), output_script, COALESCE(settings, ''),
 		        test_input, COALESCE(tests, ''), version, created_at, updated_at
 		 FROM workflows WHERE name=? AND version > 0 AND archived = FALSE`, name).
-		Scan(&r.ID, &r.Name, &r.Description, &r.InputScript, &r.OutputScript,
+		Scan(&r.ID, &r.Name, &r.Description, &r.InputScript, &r.PullDataScript, &r.OutputScript, &r.Settings,
 			&r.TestInput, &testsStr, &r.Version, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -2229,9 +2256,9 @@ func (s *MySQLStore) CreateWorkflow(ctx context.Context, input WorkflowRow) (int
 		testsJSON = string(b)
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO workflows (name, description, input_script, output_script, test_input, tests, version)
-		 VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?)`,
-		input.Name, input.Description, input.InputScript, input.OutputScript, testInput, testsJSON, input.Version)
+		`INSERT INTO workflows (name, description, input_script, pull_data_script, output_script, settings, test_input, tests, version)
+		 VALUES (?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?)`,
+		input.Name, input.Description, input.InputScript, input.PullDataScript, input.OutputScript, input.Settings, testInput, testsJSON, input.Version)
 	if err != nil {
 		if isDuplicateEntry(err) {
 			return 0, ErrDuplicateName
@@ -2272,9 +2299,9 @@ func (s *MySQLStore) UpdateWorkflow(ctx context.Context, id int64, input Workflo
 	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE workflows SET name=?, description=NULLIF(?, ''),
-		        input_script=?, output_script=?, test_input=?, tests=?, version=?
+		        input_script=?, pull_data_script=NULLIF(?, ''), output_script=?, settings=NULLIF(?, ''), test_input=?, tests=?, version=?
 		 WHERE id=?`,
-		input.Name, input.Description, input.InputScript, input.OutputScript, testInput, testsJSON, input.Version, id)
+		input.Name, input.Description, input.InputScript, input.PullDataScript, input.OutputScript, input.Settings, testInput, testsJSON, input.Version, id)
 	if err != nil {
 		if isDuplicateEntry(err) {
 			return ErrDuplicateName
@@ -2332,13 +2359,13 @@ func (s *MySQLStore) SaveWorkflowDraft(ctx context.Context, id int64, input Work
 }
 
 func (s *MySQLStore) PublishWorkflow(ctx context.Context, id int64, publishNote string) (*WorkflowRow, error) {
-	var curName, curDesc, curInput, curOutput, curTestInput, curTestsStr, draftStr string
+	var curName, curDesc, curInput, curPullData, curOutput, curSettings, curTestInput, curTestsStr, draftStr string
 	var curVersion int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT name, COALESCE(description,''), input_script, output_script,
+		`SELECT name, COALESCE(description,''), input_script, COALESCE(pull_data_script, ''), output_script, COALESCE(settings,''),
 		        test_input, COALESCE(tests,''), version, COALESCE(draft,'')
 		 FROM workflows WHERE id=?`, id).
-		Scan(&curName, &curDesc, &curInput, &curOutput, &curTestInput, &curTestsStr, &curVersion, &draftStr)
+		Scan(&curName, &curDesc, &curInput, &curPullData, &curOutput, &curSettings, &curTestInput, &curTestsStr, &curVersion, &draftStr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -2346,7 +2373,7 @@ func (s *MySQLStore) PublishWorkflow(ctx context.Context, id int64, publishNote 
 		return nil, err
 	}
 
-	pubName, pubDesc, pubInput, pubOutput, pubTestInput := curName, curDesc, curInput, curOutput, curTestInput
+	pubName, pubDesc, pubInput, pubPullData, pubOutput, pubSettings, pubTestInput := curName, curDesc, curInput, curPullData, curOutput, curSettings, curTestInput
 	var pubQueries []WorkflowQueryRow
 	var pubTests []WorkflowTestCase
 	hasDraft := draftStr != ""
@@ -2365,7 +2392,9 @@ func (s *MySQLStore) PublishWorkflow(ctx context.Context, id int64, publishNote 
 		pubName = draft.Name
 		pubDesc = draft.Description
 		pubInput = draft.InputScript
+		pubPullData = draft.PullDataScript
 		pubOutput = draft.OutputScript
+		pubSettings = draft.Settings
 		pubTestInput = draft.TestInput
 		pubTests = draft.Tests
 		pubQueries = draft.Queries
@@ -2404,18 +2433,18 @@ func (s *MySQLStore) PublishWorkflow(ctx context.Context, id int64, publishNote 
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO workflow_versions
-		 (workflow_id, version, name, description, input_script, output_script, test_input, queries, tests, publish_note)
-		 VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-		id, newVersion, pubName, pubDesc, pubInput, pubOutput, pubTestInput, queriesJSON, testsJSON, publishNote); err != nil {
+		 (workflow_id, version, name, description, input_script, pull_data_script, output_script, settings, test_input, queries, tests, publish_note)
+		 VALUES (?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''))`,
+		id, newVersion, pubName, pubDesc, pubInput, pubPullData, pubOutput, pubSettings, pubTestInput, queriesJSON, testsJSON, publishNote); err != nil {
 		return nil, err
 	}
 
 	res, err := tx.ExecContext(ctx,
 		`UPDATE workflows SET name=?, description=NULLIF(?, ''),
-		        input_script=?, output_script=?, test_input=?, tests=?,
+		        input_script=?, pull_data_script=NULLIF(?, ''), output_script=?, settings=NULLIF(?, ''), test_input=?, tests=?,
 		        version=?, draft=NULL
 		 WHERE id=?`,
-		pubName, pubDesc, pubInput, pubOutput, pubTestInput, testsJSON, newVersion, id)
+		pubName, pubDesc, pubInput, pubPullData, pubOutput, pubSettings, pubTestInput, testsJSON, newVersion, id)
 	if err != nil {
 		return nil, err
 	}
@@ -2451,7 +2480,7 @@ func (s *MySQLStore) DeleteWorkflow(ctx context.Context, id int64) error {
 func (s *MySQLStore) ListWorkflowVersions(ctx context.Context, workflowID int64) ([]WorkflowVersionRow, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, workflow_id, version, name, COALESCE(description, ''),
-		        input_script, output_script, test_input, queries,
+		        input_script, COALESCE(pull_data_script, ''), output_script, COALESCE(settings, ''), test_input, queries,
 		        COALESCE(tests, ''), COALESCE(publish_note, ''), production, published_at
 		 FROM workflow_versions WHERE workflow_id=? ORDER BY version DESC`, workflowID)
 	if err != nil {
@@ -2465,7 +2494,7 @@ func (s *MySQLStore) ListWorkflowVersions(ctx context.Context, workflowID int64)
 		var testsStr string
 		var publishedAt sql.NullTime
 		if err := rows.Scan(&r.ID, &r.WorkflowID, &r.Version, &r.Name, &r.Description,
-			&r.InputScript, &r.OutputScript, &r.TestInput, &queriesBytes,
+			&r.InputScript, &r.PullDataScript, &r.OutputScript, &r.Settings, &r.TestInput, &queriesBytes,
 			&testsStr, &r.PublishNote, &r.Production, &publishedAt); err != nil {
 			return nil, err
 		}
@@ -2494,11 +2523,11 @@ func (s *MySQLStore) GetWorkflowVersion(ctx context.Context, workflowID int64, v
 	var publishedAt sql.NullTime
 	err := s.db.QueryRowContext(ctx,
 		`SELECT id, workflow_id, version, name, COALESCE(description, ''),
-		        input_script, output_script, test_input, queries,
+		        input_script, COALESCE(pull_data_script, ''), output_script, COALESCE(settings, ''), test_input, queries,
 		        COALESCE(tests, ''), COALESCE(publish_note, ''), production, published_at
 		 FROM workflow_versions WHERE workflow_id=? AND version=?`, workflowID, version).
 		Scan(&r.ID, &r.WorkflowID, &r.Version, &r.Name, &r.Description,
-			&r.InputScript, &r.OutputScript, &r.TestInput, &queriesBytes,
+			&r.InputScript, &r.PullDataScript, &r.OutputScript, &r.Settings, &r.TestInput, &queriesBytes,
 			&testsStr, &r.PublishNote, &r.Production, &publishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -2565,14 +2594,16 @@ func (s *MySQLStore) GetWorkflowByNameAndVersion(ctx context.Context, name strin
 		return nil, nil
 	}
 	return &WorkflowRow{
-		ID:           wfID,
-		Name:         ver.Name,
-		Description:  ver.Description,
-		InputScript:  ver.InputScript,
-		OutputScript: ver.OutputScript,
-		TestInput:    ver.TestInput,
-		Version:      ver.Version,
-		Queries:      ver.Queries,
+		ID:             wfID,
+		Name:           ver.Name,
+		Description:    ver.Description,
+		InputScript:    ver.InputScript,
+		PullDataScript: ver.PullDataScript,
+		OutputScript:   ver.OutputScript,
+		Settings:       ver.Settings,
+		TestInput:      ver.TestInput,
+		Version:        ver.Version,
+		Queries:        ver.Queries,
 	}, nil
 }
 
@@ -2590,10 +2621,10 @@ func (s *MySQLStore) GetProductionWorkflowByName(ctx context.Context, name strin
 	var publishedAt sql.NullTime
 	err = s.db.QueryRowContext(ctx,
 		`SELECT id, workflow_id, version, name, COALESCE(description, ''),
-		        input_script, output_script, test_input, queries, published_at
+		        input_script, COALESCE(pull_data_script, ''), output_script, COALESCE(settings, ''), test_input, queries, published_at
 		 FROM workflow_versions WHERE workflow_id=? AND production=TRUE`, wfID).
 		Scan(&r.ID, &r.WorkflowID, &r.Version, &r.Name, &r.Description,
-			&r.InputScript, &r.OutputScript, &r.TestInput, &queriesBytes, &publishedAt)
+			&r.InputScript, &r.PullDataScript, &r.OutputScript, &r.Settings, &r.TestInput, &queriesBytes, &publishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -2606,14 +2637,16 @@ func (s *MySQLStore) GetProductionWorkflowByName(ctx context.Context, name strin
 		}
 	}
 	return &WorkflowRow{
-		ID:           wfID,
-		Name:         r.Name,
-		Description:  r.Description,
-		InputScript:  r.InputScript,
-		OutputScript: r.OutputScript,
-		TestInput:    r.TestInput,
-		Version:      r.Version,
-		Queries:      r.Queries,
+		ID:             wfID,
+		Name:           r.Name,
+		Description:    r.Description,
+		InputScript:    r.InputScript,
+		PullDataScript: r.PullDataScript,
+		OutputScript:   r.OutputScript,
+		Settings:       r.Settings,
+		TestInput:      r.TestInput,
+		Version:        r.Version,
+		Queries:        r.Queries,
 	}, nil
 }
 

@@ -169,7 +169,7 @@ CREATE TABLE product_override_repo_teams (
 
 CREATE TABLE dashboards (
     id                  INT           NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    owner_type          ENUM('org', 'product', 'team') NOT NULL,
+    owner_type          ENUM('org', 'product', 'team', 'system') NOT NULL,
     owner_id            VARCHAR(100)  NOT NULL,
     dashboard_id        VARCHAR(100)  NOT NULL,
     type                VARCHAR(100)  NOT NULL,

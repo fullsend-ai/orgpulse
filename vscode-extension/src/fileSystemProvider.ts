@@ -342,7 +342,9 @@ export class WorkflowDiskProvider {
       "| File | Purpose |",
       "|---|---|",
       "| `input.js` | Transform the HTTP request body into named SQL parameters (ES5.1, goja runtime) |",
+      "| `pulldata.js` | Optional REST data collection; adds values to `context` for `output.js` |",
       "| `output.js` | Transform query results into the final HTTP response (ES5.1, goja runtime) |",
+      "| `settings.json` | Workflow settings. `pullJSONURL` (optional): URL of a JSON document fetched on each run (cached ~5 min) and exposed to `output.js` as `pulledJSON` |",
       "| `test_input.json` | Default test input for manual runs |",
       "| `sql/step-N/*.sql` | SQL queries grouped into sequential stages. Queries within a stage run in parallel |",
       "| `tests/*/input.json` | Test case input |",
@@ -353,6 +355,7 @@ export class WorkflowDiskProvider {
       "Scripts run in a **goja ES5.1 sandbox**. You must NOT use:",
       "- `let`, `const`, arrow functions, template literals, destructuring, `async`/`await`",
       "- `require`, `import`, `fetch`, `setTimeout`, or any Node/browser API",
+      "  (use `pulldata.js` or `pullJSONURL` for external data; see below)",
       "",
       "Use `var` and `function`. The last expression is the return value (no `return` statement).",
       "Wrap object literals in parentheses: `({ key: value })`.",
@@ -363,6 +366,25 @@ export class WorkflowDiskProvider {
       "Use `:paramName` in SQL to reference values from `input.js` output.",
       "Arrays expand to `?, ?, ?` for `IN` clauses. Parameters inside string literals and comments are ignored.",
       "Results from earlier stages are available as `:queryLabel`.",
+      "",
+      "## External JSON (`settings.json`)",
+      "",
+      "Set `pullJSONURL` in `settings.json` to fetch a JSON document on every run:",
+      "",
+      "```json",
+      "{ \"pullJSONURL\": \"https://example.com/data.json\" }",
+      "```",
+      "",
+      "- The document is available in `output.js` as the global `pulledJSON` (not in `input.js` or SQL).",
+      "- It is fetched in parallel with the SQL queries; SQL keeps working, so a workflow can use both or only one.",
+      "- The server caches it per URL for about 5 minutes. A failed fetch or invalid JSON fails the run.",
+      "- The URL is static and called without credentials. Leave it empty (`\"\"`) when unused.",
+      "- Check `typeof pulledJSON !== 'undefined'` when a script must also work without the setting.",
+      "",
+      "See `docs/WORKFLOW_GUIDE.md` (section *settings.json*) for details and examples.",
+	  "",
+	  "## External data (`pulldata.js`)",
+	  "`pulldata.js` runs in parallel with SQL and `pullJSONURL`. It receives `input`, a mutable `context`, `tokens.get(key)`, and `rest` (`get`, `post`, `put`, `patch`, `delete`, `request`). Values assigned to `context` are available to `output.js`.",
       "",
     ];
 
@@ -391,7 +413,7 @@ export class WorkflowDiskProvider {
     lines.push("## Reference Documentation");
     lines.push("");
     lines.push("The `docs` directory contains:");
-    lines.push("- `WORKFLOW_GUIDE.md` — full development guide");
+    lines.push("- `WORKFLOW_GUIDE.md` — full development guide (including `settings.json` / `pullJSONURL`)");
     lines.push("- `devlake-db-schema.md` — database table/column reference");
     lines.push("- `schemas/` — JSON schemas for output validation");
     lines.push("- `stored-procedures/` — reusable SQL procedures");
@@ -588,8 +610,14 @@ export class WorkflowDiskProvider {
     if (relative === "input.js") {
       wf.input_script = content;
       changed = true;
+    } else if (relative === "pulldata.js") {
+      wf.pull_data_script = content;
+      changed = true;
     } else if (relative === "output.js") {
       wf.output_script = content;
+      changed = true;
+    } else if (relative === SETTINGS_FILE) {
+      wf.settings = content;
       changed = true;
     } else if (relative === "test_input.json") {
       wf.test_input = content;
@@ -666,8 +694,12 @@ export class WorkflowDiskProvider {
 
     if (relative === "input.js") {
       wf.input_script = content;
+    } else if (relative === "pulldata.js") {
+      wf.pull_data_script = content;
     } else if (relative === "output.js") {
       wf.output_script = content;
+    } else if (relative === SETTINGS_FILE) {
+      wf.settings = content;
     } else if (relative === "test_input.json") {
       wf.test_input = content;
     } else if (relative.startsWith("sql/")) {
@@ -786,7 +818,9 @@ export class WorkflowDiskProvider {
       name: wf.name,
       description: wf.description,
       input_script: wf.input_script,
+      pull_data_script: wf.pull_data_script,
       output_script: wf.output_script,
+      settings: wf.settings,
       test_input: wf.test_input,
       version: wf.version,
       queries: wf.queries,
@@ -829,6 +863,11 @@ export class WorkflowDiskProvider {
         path.join(dir, "output.js"),
         "utf-8"
       );
+    } catch {
+      // keep existing
+    }
+    try {
+      wf.settings = fs.readFileSync(path.join(dir, SETTINGS_FILE), "utf-8");
     } catch {
       // keep existing
     }
@@ -1030,7 +1069,9 @@ export class WorkflowDiskProvider {
 
 export interface WorkflowContent {
   input_script?: string;
+  pull_data_script?: string;
   output_script?: string;
+  settings?: string;
   test_input?: string;
   queries?: WorkflowQuery[];
   tests?: WorkflowTestCase[];
@@ -1041,7 +1082,9 @@ export interface WorkflowContent {
 export function workflowFiles(wf: WorkflowContent): Map<string, string> {
   const files = new Map<string, string>();
   files.set("input.js", wf.input_script || "");
+  files.set("pulldata.js", wf.pull_data_script || PULL_DATA_TEMPLATE);
   files.set("output.js", wf.output_script || "");
+  files.set(SETTINGS_FILE, settingsFileContent(wf.settings));
   files.set("test_input.json", prettyJson(wf.test_input));
   for (const q of wf.queries || []) {
     files.set(`sql/step-${q.stage ?? 0}/${safeName(q.label)}.sql`, q.sql_text || "");
@@ -1057,7 +1100,9 @@ export function workflowFiles(wf: WorkflowContent): Map<string, string> {
 export function isWorkflowFile(relative: string): boolean {
   return (
     relative === "input.js" ||
+    relative === "pulldata.js" ||
     relative === "output.js" ||
+    relative === SETTINGS_FILE ||
     relative === "test_input.json" ||
     /^sql\/step-\d+\/[^/]+\.sql$/.test(relative) ||
     /^tests\/[^/]+\/(input\.json|assert\.js|meta\.json)$/.test(relative)
@@ -1075,6 +1120,17 @@ function testCaseFiles(tc: WorkflowTestCase): Array<[string, string]> {
   return files;
 }
 
+export const SETTINGS_FILE = "settings.json";
+
+export const PULL_DATA_TEMPLATE = `/* pulldata.js\n * Runs in parallel with SQL and settings.json pullJSONURL.\n *\n * var response = rest.get('https://api.example.com/v1/metrics', {\n *   headers: { Authorization: 'Bearer ' + tokens.get('metrics-api') },\n *   query: { team: input.team_id }\n * });\n * if (!response.ok) throw new Error('metrics API returned ' + response.status);\n * context.externalMetrics = response.json;\n */\n`;
+
+// Shown for workflows without settings so the available keys are discoverable.
+export const DEFAULT_SETTINGS = '{\n  "pullJSONURL": ""\n}\n';
+
+function settingsFileContent(raw: string | undefined): string {
+  return raw && raw.trim() ? raw : DEFAULT_SETTINGS;
+}
+
 function prettyJson(raw: string | undefined): string {
   try {
     return JSON.stringify(JSON.parse(raw || "{}"), null, 2);
@@ -1086,6 +1142,106 @@ function prettyJson(raw: string | undefined): string {
 function safeName(name: string): string {
   return name.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
+
+const DASHBOARD_VISUALIZATION_REFERENCE = `
+## Dashboard Visualization Response Format
+
+When a workflow is used by a dashboard diagram, output.js must return a visualization response object. type and data are required. label, description, warning, lastupdate, and datalinks are optional. For compatibility, top-level options is treated as data.options when data.options is absent.
+
+External clients can call GET or POST /workflows/staging/name and /workflows/production/name. On OpenShift, use the in-process staging alias on the devlake-dashboard-api Route: https://devlake-dashboard-api-NAMESPACE.CLUSTER/api/workflows/staging/NAME. It does not proxy to the workflow execution service. Workflow endpoints return Access-Control-Allow-Origin: * and answer CORS preflight requests. CORS does not bypass authorization: when authentication is enabled, send Authorization: Bearer TOKEN or X-API-Key.
+
+    ({
+      type: 'line',
+      label: 'Pull requests created',
+      data: { /* type-specific payload */ }
+    })
+
+Return ({error: 'explanation'}) for an empty or unsupported selection. A workflow must return exactly one visualization response object. Create a separate workflow and dashboard-diagram entry for every visualization; array responses are not supported.
+
+### Product and organization dashboard dropdown inputs
+
+A \`product-dashboard\` or \`org-dashboard\` can configure top-of-dashboard
+dropdowns in \`config.dropdowns\`. Each dropdown has a \`label\`, a
+request-parameter \`reference\`, and \`options\` with \`key\` and display
+\`value\`. The selected option key is sent to every diagram workflow as
+\`input[reference]\`. The \`all\` option is selected by default, or the first
+option when \`all\` is not present. Dropdowns are independent.
+
+For example, a dropdown with \`reference: "release"\` and selected key
+\`"rhel-10"\` sends \`input.release === "rhel-10"\` together with
+\`input.productid\` for a product dashboard or \`input.orgid\` for an
+organization dashboard. Do not use \`productid\` or \`orgid\` as a dropdown
+reference: the dashboard supplies its owning entity ID for that field.
+
+| type | Required data fields and optional fields |
+|---|---|
+| stats | metrics: [{label, value, explain?, goal?, informational?}] |
+| table | columns: string[], rows: object[]; optional defaultSort, fullRepoNames |
+| line | labels: string[], datasets: Dataset[]; optional options, summaryText, infoText, partial, controls |
+| bar / barChart | labels: string[], datasets: Dataset[]; optional options. A simple items: [{label, value}] payload is also supported. |
+| doughnut | labels: string[], datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]; optional note, centerValue, centerLabel |
+| scatter | datasets: [{label?, data: [{x, y}], ...style}]; optional options |
+| sankey | datasets: [{data: [{from, to, flow, count?}], color?, colorMode?, labels?, priority?, column?, minFlow?, nodeWidth?}] |
+| stages | transfers: [{from, to, hours}]; optional total, note |
+| stagedoughnut | stages: [{label, value}]; optional resolvedCount, note |
+| knots | stages: [{label, value, icon?}] |
+| info | message: string |
+
+Dataset fields use the Chart.js-style names used by existing workflows: label, data, backgroundColor, borderColor, borderWidth, borderDash, pointStyle, pointRadius, pointHoverRadius, fill, tension, stepped, spanGaps, hidden, order, xAxisID, and yAxisID. Cartesian options supports indexAxis, scales, and plugins (legend, tooltip, title, and datalabels). Unknown fields are ignored.
+
+### Line diagrams: mixed series, partial data, and controls
+
+Each line dataset can optionally set type to "line" (the default), "bar", or "scatter". All series share data.labels. Line and bar data are value arrays aligned to those labels. A mixed scatter dataset may use that same value array or {x, y} points. Set data.options.scales.y.stacked to true to stack bar datasets into one bar per label.
+
+    ({
+      type: 'line',
+      data: {
+        labels: ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23'],
+        datasets: [
+          {label: 'Humans', type: 'bar', data: [320, 380, 420, 90]},
+          {label: 'AI-assisted', type: 'bar', data: [140, 210, 280, 60]},
+          {label: 'Closed', type: 'line', data: [460, 590, 730, 150]}
+        ],
+        options: {scales: {y: {stacked: true}}},
+        summaryText: 'Rejected PRs/MRs with an outcome (merged + rejected): agent 22.4% · non-agent 19.4%',
+        infoText: '4 weekly bars · first bar 2026-11-02 · last bar 2026-11-23 (in progress)',
+        partial: {index: 3, label: 'Partial'},
+        controls: [
+          {
+            label: 'Range', param: 'range', selected: input.range || 'all',
+            options: [
+              {label: '1M', value: '1m'}, {label: '6M', value: '6m'},
+              {label: '1Y', value: '1y'}, {label: 'All', value: 'all'}
+            ]
+          },
+          {
+            label: 'Each bar', param: 'granularity', selected: input.granularity || 'week',
+            options: [
+              {label: 'Day', value: 'day'}, {label: 'Week', value: 'week'}, {label: 'Month', value: 'month'}
+            ]
+          }
+        ]
+      }
+    })
+
+summaryText is optional plain text displayed below the metric title and above the controls or plot. infoText is optional plain text displayed in the controls row above the plot. partial is optional. Its zero-based index identifies the label where the partial-data marker is drawn; if it is omitted, the final label is marked. It also accepts optional label, color, and lineStyle ("solid", "dashed", or "dotted").
+
+Each control requires label, request param, and options: [{label, value}]. selected is optional. A user selection POSTs its value as input[param] to the same workflow endpoint and reloads only that diagram. Return the selected value in the matching control to keep the server response authoritative.
+
+### Doughnut center value
+
+Doughnut data may include centerValue (a string or number) to display in the center. centerLabel is optional text displayed below the value. Both fields are optional and leave existing doughnut diagrams unchanged.
+
+    ({
+      type: 'doughnut',
+      data: {
+        labels: ['Passed', 'Failed'],
+        datasets: [{data: [84, 16], backgroundColor: ['#3E8635', '#A30000']}],
+        centerValue: '84%',
+        centerLabel: 'First-time pass rate'
+      }
+    })
+`;
 
 function buildWorkflowGuide(
   schemas: { name: string; description?: string }[],
@@ -1105,7 +1261,8 @@ function buildWorkflowGuide(
   // Architecture
   lines.push("## Workflow Architecture");
   lines.push("");
-  lines.push("A workflow is a data transformation pipeline with three stages:");
+  lines.push("A workflow is a data transformation pipeline with three stages, plus an optional");
+  lines.push("external JSON fetch configured in `settings.json`:");
   lines.push("");
   lines.push("```");
   lines.push("HTTP Request (JSON body)");
@@ -1116,15 +1273,15 @@ function buildWorkflowGuide(
   lines.push("└──────┬──────┘");
   lines.push("       │ returns an object whose keys become named SQL parameters");
   lines.push("       ▼");
-  lines.push("┌─────────────┐");
-  lines.push("│ SQL Queries │  One or more SQL queries grouped into sequential stages");
-  lines.push("│ (stages)    │  Queries within the same stage run in parallel");
-  lines.push("└──────┬──────┘");
-  lines.push("       │ each query's result rows are available by label");
-  lines.push("       ▼");
-  lines.push("┌─────────────┐");
-  lines.push("│  output.js  │  JavaScript: transform all query results into the final response");
-  lines.push("└──────┬──────┘");
+  lines.push("┌─────────────┐        ┌──────────────────┐");
+  lines.push("│ SQL Queries │        │ GET pullJSONURL  │  optional (settings.json),");
+  lines.push("│ (stages)    │        │ (cached ~5 min)  │  runs in parallel with SQL");
+  lines.push("└──────┬──────┘        └────────┬─────────┘");
+  lines.push("       │ results.<label>        │ pulledJSON");
+  lines.push("       ▼                        │");
+  lines.push("┌─────────────┐                 │");
+  lines.push("│  output.js  │ ◀───────────────┘");
+  lines.push("└──────┬──────┘  JavaScript: build the final response");
   lines.push("       │");
   lines.push("       ▼");
   lines.push("  HTTP Response (JSON)");
@@ -1209,10 +1366,85 @@ function buildWorkflowGuide(
   lines.push("```");
   lines.push("");
 
+  // settings.json
+  lines.push("## settings.json — Workflow Settings");
+  lines.push("");
+  lines.push("`settings.json` sits next to `input.js` and `output.js`. It is stored with the workflow,");
+  lines.push("included in drafts and published versions, and shown in the history and staging diff.");
+  lines.push("It must be a JSON object. Unknown keys are ignored, and an empty file means no settings.");
+  lines.push("");
+  lines.push("| Key | Type | Description |");
+  lines.push("|-----|------|-------------|");
+  lines.push("| `pullJSONURL` | string (http/https URL), optional | JSON document fetched with `GET` on every run and exposed to `output.js` as `pulledJSON`. Empty string = disabled. |");
+  lines.push("| `pullJSONBearerToken` | string, optional | Sent as `Authorization: Bearer <value>` while fetching `pullJSONURL`. Use an `@token-key` reference for an admin-managed token; other values are literal. |");
+  lines.push("");
+  lines.push("### Pulling external JSON");
+  lines.push("");
+  lines.push("```json");
+  lines.push("{");
+  lines.push("  \"pullJSONURL\": \"https://example.com/system-dashboards/targets.json\"");
+  lines.push("}");
+  lines.push("```");
+  lines.push("");
+  lines.push("- The fetch starts after `input.js` and runs **in parallel with the SQL queries**.");
+  lines.push("  SQL is unaffected: a workflow can use `pullJSONURL`, SQL queries, or both.");
+  lines.push("- The decoded document is the global `pulledJSON` in `output.js`. It is **not**");
+  lines.push("  available in `input.js` or as an SQL named parameter.");
+  lines.push("- The server caches each URL's response for about **5 minutes**, so several metrics on");
+  lines.push("  the same dashboard share one fetch. After a change at the source, allow up to");
+  lines.push("  5 minutes before it shows up.");
+  lines.push("- Each run gets its own copy, so modifying `pulledJSON` in `output.js` is safe.");
+  lines.push("- The URL is static (no request parameters). When `pullJSONBearerToken` is set, the");
+  lines.push("  fetch sends its value as a bearer token. Prefer an `@token-key` reference: its value");
+  lines.push("  is stored by the dashboard and is never included in an API response. Filter per team");
+  lines.push("  or repository in `output.js` using `input`.");
+  lines.push("- The response must be valid JSON with a 2xx status, at most 20 MiB, and arrive within");
+  lines.push("  20 seconds. Otherwise the run fails with a `pull_json` error.");
+  lines.push("- Link-local, multicast and unspecified addresses are always refused; private and");
+  lines.push("  loopback addresses may be blocked by the server administrator.");
+  lines.push("");
+  lines.push("### Example: combine pulled JSON with SQL results");
+  lines.push("");
+  lines.push("If the URL returns `{\"targets\": {\"org/repo-a\": 24, \"org/repo-b\": 48}}` and the");
+  lines.push("query `cycle_times` returns one row per repository:");
+  lines.push("");
+  lines.push("```javascript");
+  lines.push("// output.js");
+  lines.push("var targets = (typeof pulledJSON !== 'undefined' && pulledJSON && pulledJSON.targets) || {};");
+  lines.push("var rows = results.cycle_times || [];");
+  lines.push("var out = [];");
+  lines.push("for (var i = 0; i < rows.length; i++) {");
+  lines.push("  var target = targets[rows[i].repo];");
+  lines.push("  out.push({");
+  lines.push("    repo: rows[i].repo,");
+  lines.push("    median_hours: rows[i].median_hours,");
+  lines.push("    target_hours: target === undefined ? null : target");
+  lines.push("  });");
+  lines.push("}");
+  lines.push("({ type: 'table', data: { columns: ['repo', 'median_hours', 'target_hours'], rows: out } })");
+  lines.push("```");
+  lines.push("");
+  lines.push("### Example: JSON only, no SQL");
+  lines.push("");
+  lines.push("A workflow without SQL queries can just reshape the pulled document:");
+  lines.push("");
+  lines.push("```javascript");
+  lines.push("// output.js");
+  lines.push("({ type: 'stats', data: { metrics: [{ label: 'Open incidents', value: pulledJSON.open }] } })");
+  lines.push("```");
+  lines.push("");
+  lines.push("### Running and testing");
+  lines.push("");
+  lines.push("- **LFM: Run Workflow** shows a **Pulled JSON** tab with the fetched document. Re-running");
+  lines.push("  the output stage from the result panel reuses that document.");
+  lines.push("- Test cases call the real URL, so they fail if the endpoint is unavailable.");
+  lines.push("- Invalid `settings.json` (not an object, or `pullJSONURL` not an http/https URL) is");
+  lines.push("  rejected when the draft is saved.");
+  lines.push("");
   // output.js
   lines.push("## output.js — Output Transformation");
   lines.push("");
-  lines.push("The output script receives two global variables and must return the final JSON response.");
+  lines.push("The output script receives these global variables and must return the final JSON response.");
   lines.push("");
   lines.push("### Globals available");
   lines.push("");
@@ -1220,6 +1452,9 @@ function buildWorkflowGuide(
   lines.push("|-----------|------|-------------|");
   lines.push("| `input`   | object | The object returned by `input.js` (the transformed input) |");
   lines.push("| `results` | object | Map of query label → array of row objects |");
+  lines.push("| `pulledJSON` | any | Document fetched from `settings.json` `pullJSONURL` (only defined when the URL is set) |");
+  lines.push("");
+  lines.push(DASHBOARD_VISUALIZATION_REFERENCE.trim());
   lines.push("");
   lines.push("### Example");
   lines.push("");
@@ -1247,6 +1482,7 @@ function buildWorkflowGuide(
   lines.push("- **No ES6+**: no `let`/`const`, arrow functions, template literals,");
   lines.push("  destructuring, `async`/`await`, or modules. Use `var` and `function`.");
   lines.push("- **No Node/browser APIs**: no `require`, `fetch`, `setTimeout`, `Buffer`, etc.");
+  lines.push("  To use external data, set `pullJSONURL` in `settings.json` (see above).");
   lines.push("- **console**: `console.log()`, `.info()`, `.warn()`, `.error()`, `.debug()` are");
   lines.push("  available. Messages appear in the workflow execution logs.");
   lines.push("- **Return value**: the last expression in the script is the output. Do NOT use");
@@ -1271,6 +1507,8 @@ function buildWorkflowGuide(
   lines.push("if (!output || !output.repos) throw 'missing repos';");
   lines.push("if (output.repos.length === 0) throw 'expected at least one repo';");
   lines.push("```");
+  lines.push("");
+  lines.push("Tests run the full pipeline, including the `pullJSONURL` fetch when it is set.");
   lines.push("");
 
   // Stored procedures
@@ -1350,6 +1588,7 @@ function buildWorkflowGuide(
   lines.push("<workflow-id>-<name>/");
   lines.push("├── input.js              # Input transformation script");
   lines.push("├── output.js             # Output transformation script");
+  lines.push("├── settings.json         # Workflow settings (pullJSONURL)");
   lines.push("└── sql/");
   lines.push("    ├── step-0/           # First stage (queries run in parallel)");
   lines.push("    │   ├── query_a.sql");

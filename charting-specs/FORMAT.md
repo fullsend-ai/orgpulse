@@ -6,7 +6,7 @@ Every diagram endpoint (typically a workflow's output script) returns a single-e
 return [{ json: { type, label, description, lastupdate, data, ... } }];
 ```
 
-The dashboard reads `type` to select a renderer and passes `data` (plus `options` when present) to Chart.js or a custom renderer.
+The dashboard reads `type` to select a renderer and passes `data` (plus `options` when present) to it. Chart payloads (`line`, `bar`, `scatter`, `doughnut`, `sankey`) use Chart.js-style configuration (`labels`, `datasets`, `options.scales`, `options.plugins`); the dashboard translates them to [Apache ECharts](https://echarts.apache.org/), so the format is independent of the rendering library.
 
 ---
 
@@ -19,7 +19,7 @@ The dashboard reads `type` to select a renderer and passes `data` (plus `options
 | `description` | string | yes | Tooltip / subtitle text. HTML allowed |
 | `lastupdate` | number | yes | Unix timestamp in **milliseconds** (`new Date(...).getTime()`) |
 | `data` | object | yes | Visualization payload (structure varies by type) |
-| `options` | object | no | Chart.js options override (used by doughnut, bar, line, scatter) |
+| `options` | object | no | Chart.js-style options override (used by bar, line, scatter) |
 | `helpUrl` | string | no | Link to external documentation |
 | `summary` | object | no | Extra metadata for display outside the chart (used by doughnut) |
 | `warning` | string | no | Warning banner text (used by line) |
@@ -48,7 +48,7 @@ data: {
 
 ### `doughnut`
 
-Pie/doughnut chart (Chart.js).
+Pie/doughnut chart.
 
 ```javascript
 data: {
@@ -74,7 +74,7 @@ options: {
 
 ### `line`
 
-Line chart / time series (Chart.js).
+Line chart / time series.
 
 ```javascript
 data: {
@@ -112,7 +112,7 @@ options: {
 
 ### `bar`
 
-Horizontal or vertical bar chart (Chart.js).
+Horizontal or vertical bar chart.
 
 ```javascript
 data: {
@@ -142,7 +142,7 @@ options: {
 
 ### `scatter`
 
-Scatter plot (Chart.js).
+Scatter plot.
 
 ```javascript
 data: {
@@ -185,7 +185,7 @@ Column names starting with `_` are hidden (metadata only). Cell values can be pl
 
 ### `sankey`
 
-Sankey flow diagram (chartjs-chart-sankey plugin).
+Sankey flow diagram (chartjs-chart-sankey data layout).
 
 ```javascript
 data: {

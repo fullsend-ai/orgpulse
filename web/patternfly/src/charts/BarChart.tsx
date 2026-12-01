@@ -1,8 +1,8 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
-import { Chart as ChartJS } from 'chart.js'
-import './chartSetup'
+import { useCallback, useRef, useState } from 'react'
 import { Portal } from '../Portal'
 import { safeHref } from '../safeUrl'
+import { buildCartesian, mergeOptions } from './cartesian'
+import { GRID_COLOR, PALETTE, barItemLayout, isObj, useEChart, type EChartsType, type Obj } from './chartSetup'
 
 interface BarItem {
   label: string
@@ -73,180 +73,162 @@ function contrastText(color: unknown): string {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? LABEL_DARK : LABEL_LIGHT
 }
 
-interface LabelContext {
-  chart: ChartJS
-  datasetIndex: number
-  dataIndex: number
-  dataset: { backgroundColor?: unknown; data?: unknown[] }
+type LabelPlacement = 'in' | 'out' | 'hide'
+
+const DEFAULT_OPTIONS: Obj = {
+  plugins: {
+    legend: { display: false },
+    tooltip: { mode: 'index', intersect: false },
+  },
+  scales: {
+    x: { grid: { display: false } },
+    y: { beginAtZero: true, grid: { color: GRID_COLOR } },
+  },
+  interaction: { mode: 'nearest', axis: 'x', intersect: false },
 }
 
-// Labels sit inside the bar when the text fits, otherwise just past its end;
-// stacked bars have no room outside, so labels that don't fit are hidden.
-function barLabelOptions(horizontal: boolean, stacked: boolean): Record<string, unknown> {
-  const fitsInside = (ctx: LabelContext): boolean => {
-    const el = ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.dataIndex]
-    if (!el) return false
-    const { x, y, base, width, height } = el.getProps(['x', 'y', 'base', 'width', 'height'], true) as Record<string, number>
-    const length = horizontal ? Math.abs(x - base) : Math.abs(base - y)
-    const thickness = horizontal ? height : width
-    const text = String(ctx.dataset.data?.[ctx.dataIndex] ?? '')
-    const textLength = horizontal ? text.length * 7.5 + 8 : LABEL_FONT.size + 6
-    const textThickness = horizontal ? LABEL_FONT.size + 2 : text.length * 7.5
-    return length >= textLength && thickness >= textThickness
-  }
-  const barColor = (ctx: LabelContext): unknown => {
-    const bg = ctx.dataset.backgroundColor
-    return Array.isArray(bg) ? bg[ctx.dataIndex % bg.length] : bg
-  }
-  return {
-    font: LABEL_FONT,
-    display: (ctx: LabelContext) => {
-      const v = ctx.dataset.data?.[ctx.dataIndex]
-      if (v === null || v === undefined || v === 0) return false
-      return stacked ? fitsInside(ctx) : true
-    },
-    anchor: (ctx: LabelContext) => (fitsInside(ctx) ? 'center' : 'end'),
-    align: (ctx: LabelContext) => (fitsInside(ctx) ? 'center' : 'end'),
-    offset: 4,
-    color: (ctx: LabelContext) => (fitsInside(ctx) ? contrastText(barColor(ctx)) : LABEL_DARK),
-  }
+const pickColor = (c: unknown, i: number): unknown => (Array.isArray(c) ? c[i % c.length] : c)
+
+function totalOf(datasets: Obj[]): number {
+  return datasets.reduce(
+    (sum, ds) => sum + ((ds.data as number[]) || []).reduce((s: number, v: number) => s + (Number(v) || 0), 0),
+    0,
+  )
 }
 
 export default function BarChart({ data }: { data: BarChartData }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const chartRef = useRef<ChartJS | null>(null)
   const [prList, setPrList] = useState<{ title: string; links: DatalinkItem[] } | null>(null)
+  const placementsRef = useRef(new Map<string, LabelPlacement>())
+  const layoutRef = useRef<{ seriesDataset: number[]; horizontal: boolean; stacked: boolean; labels: boolean }>({
+    seriesDataset: [],
+    horizontal: false,
+    stacked: false,
+    labels: false,
+  })
 
-  const openPrListLightbox = useCallback(
-    (categoryLabel: string, links: DatalinkItem[]) => {
-      if (links.length > 0) setPrList({ title: categoryLabel, links })
+  const openPrListLightbox = useCallback((categoryLabel: string, links: DatalinkItem[]) => {
+    if (links.length > 0) setPrList({ title: categoryLabel, links })
+  }, [])
+
+  const datasets = (data.datasets || []) as Obj[]
+  const labels = data.labels || []
+  const hasDatalinks = datasets.some((ds) => Array.isArray(ds.datalinks))
+
+  const ref = useEChart(
+    (size) => {
+      if (data.items) return null
+      const options = mergeOptions(DEFAULT_OPTIONS, data.options)
+      const plugins = options.plugins as Obj
+      const userLegend = isObj(data.options?.plugins) ? (data.options.plugins as Obj).legend : undefined
+      if (!isObj(userLegend) || !userLegend.display) {
+        plugins.legend = { ...(isObj(plugins.legend) ? plugins.legend : {}), display: false }
+      }
+      const horizontal = options.indexAxis === 'y'
+      const scales = (options.scales || {}) as Record<string, Obj | undefined>
+      const stacked = !!(scales.x?.stacked || scales.y?.stacked)
+      const userLabels = isObj(plugins.datalabels) ? (plugins.datalabels as Obj) : null
+      const labelsOn = userLabels?.display !== false
+      const labelFont = isObj(userLabels?.font) ? (userLabels!.font as Obj) : {}
+      const labelSize = Number(labelFont.size) || LABEL_FONT.size
+      const labelColor = typeof userLabels?.color === 'string' ? userLabels.color : null
+
+      const total = horizontal ? totalOf(datasets) : 0
+      const result = buildCartesian('bar', labels, datasets, options, size, {
+        tooltipLabel:
+          horizontal && total > 0
+            ? ({ value }) => {
+                const count = Number(value) || 0
+                return `${count} issues (${((count / total) * 100).toFixed(1)}%)`
+              }
+            : undefined,
+        categoryLabel: horizontal ? (label) => (label ? label.replace(/\s*\(.*?\)/, '') : label) : undefined,
+        barLabel: labelsOn
+          ? (di, j, v) => {
+              if (v === null || v === undefined || v === 0) return { show: false }
+              const placement = placementsRef.current.get(`${di}:${j}`) ?? (stacked ? 'hide' : 'out')
+              if (placement === 'hide') return { show: false }
+              const pointLabels = datasets[di]?.pointLabels
+              const pointLabel = Array.isArray(pointLabels) && typeof pointLabels[j] === 'string' ? pointLabels[j] as string : null
+              const common = { show: true, fontSize: labelSize, fontWeight: 'bold', ...(pointLabel !== null ? { formatter: () => pointLabel } : {}) }
+              if (placement === 'in') {
+                const ds = datasets[di]!
+                const bg = pickColor(ds.backgroundColor, j) ?? PALETTE[di % PALETTE.length]
+                return { ...common, position: 'inside', color: labelColor ?? contrastText(bg) }
+              }
+              const negative = Number(v) < 0
+              const position = horizontal ? (negative ? 'left' : 'right') : negative ? 'bottom' : 'top'
+              return { ...common, position, distance: 4, color: labelColor ?? LABEL_DARK }
+            }
+          : undefined,
+      })
+      for (const [si, s] of (result.option.series as Obj[]).entries()) {
+        if (result.seriesDataset[si]! >= 0) s.cursor = hasDatalinks ? 'pointer' : 'default'
+      }
+      layoutRef.current = { seriesDataset: result.seriesDataset, horizontal, stacked, labels: labelsOn }
+      return result.option
     },
-    [],
+    (chart: EChartsType) => {
+      const zr = chart.getZr()
+      const onClick = (e: { offsetX: number; offsetY: number; event?: Event }) => {
+        if (!hasDatalinks || !chart.containPixel('grid', [e.offsetX, e.offsetY])) return
+        const hit = nearestBar(chart, e.offsetX, e.offsetY)
+        if (!hit) return
+        const categoryLabel = labels[hit.dataIndex] != null ? String(labels[hit.dataIndex]) : ''
+        const datalinks = datasets[hit.datasetIndex]?.datalinks
+        const row = Array.isArray(datalinks) ? (datalinks as DatalinkItem[][])[hit.dataIndex] : undefined
+        openPrListLightbox(categoryLabel, Array.isArray(row) ? row.filter(Boolean) : [])
+        e.event?.stopPropagation()
+      }
+      zr.on('click', onClick)
+      return () => zr.off('click', onClick)
+    },
+    [data, openPrListLightbox],
+    (chart, reapply) => {
+      const { seriesDataset, horizontal, stacked, labels: labelsOn } = layoutRef.current
+      if (!labelsOn) return
+      const next = new Map<string, LabelPlacement>()
+      seriesDataset.forEach((di, si) => {
+        if (di < 0) return
+        const values = (datasets[di]!.data as unknown[]) || []
+        values.forEach((v, j) => {
+          const layout = barItemLayout(chart, si, j)
+          if (!layout) return
+          const length = horizontal ? Math.abs(layout.width) : Math.abs(layout.height)
+          const thickness = horizontal ? Math.abs(layout.height) : Math.abs(layout.width)
+          const text = String(v ?? '')
+          const textLength = horizontal ? text.length * 7.5 + 8 : LABEL_FONT.size + 6
+          const textThickness = horizontal ? LABEL_FONT.size + 2 : text.length * 7.5
+          const fits = length >= textLength && thickness >= textThickness
+          next.set(`${di}:${j}`, fits ? 'in' : stacked ? 'hide' : 'out')
+        })
+      })
+      const prev = placementsRef.current
+      const changed = next.size !== prev.size || [...next].some(([k, v]) => prev.get(k) !== v)
+      if (!changed) return
+      placementsRef.current = next
+      reapply()
+    },
   )
 
-  useEffect(() => {
-    if (!canvasRef.current) return
-    if (chartRef.current) chartRef.current.destroy()
-
-    const ctx = canvasRef.current.getContext('2d')
-    if (!ctx) return
-
-    const datasets = data.datasets || []
-    const hasDatalinks = datasets.some((ds) => Array.isArray(ds.datalinks))
-    const labels = data.labels || []
-
-    const defaultOptions: Record<string, unknown> = {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: { mode: 'index', intersect: false },
-      },
-      scales: {
-        x: { grid: { display: false } },
-        y: { beginAtZero: true, grid: { color: 'rgba(0, 0, 0, 0.1)' } },
-      },
-      interaction: { mode: 'nearest', axis: 'x', intersect: false },
-      onClick: (
-        event: { native?: MouseEvent },
-        elements: Array<{ index: number; datasetIndex: number }>,
-      ) => {
-        if (elements.length > 0 && hasDatalinks) {
-          const el = elements[0]!
-          const categoryLabel = labels[el.index] != null ? String(labels[el.index]) : ''
-          const datalinks = Array.isArray(datasets[el.datasetIndex]?.datalinks)
-            ? datasets[el.datasetIndex]!.datalinks!
-            : []
-          const links = Array.isArray(datalinks[el.index])
-            ? datalinks[el.index]!.filter(Boolean)
-            : []
-          openPrListLightbox(categoryLabel, links)
-          if (event.native) event.native.stopPropagation()
-        }
-      },
-      onHover: (
-        event: { native?: MouseEvent & { target?: HTMLElement } },
-        elements: unknown[],
-      ) => {
-        if (event.native?.target) {
-          event.native.target.style.cursor =
-            elements.length > 0 && hasDatalinks ? 'pointer' : 'default'
-        }
-      },
-    }
-
-    let chartOptions = data.options
-      ? { ...defaultOptions, ...data.options }
-      : defaultOptions
-    if (data.options?.scales && defaultOptions.scales) {
-      chartOptions.scales = {
-        ...(defaultOptions.scales as object),
-        ...(data.options.scales as object),
+  function nearestBar(chart: EChartsType, x: number, y: number): { datasetIndex: number; dataIndex: number } | null {
+    const { seriesDataset, horizontal } = layoutRef.current
+    const selected = ((chart.getOption().legend as Obj[] | undefined)?.[0]?.selected ?? {}) as Record<string, boolean>
+    let best: { datasetIndex: number; dataIndex: number; dist: number } | null = null
+    seriesDataset.forEach((di, si) => {
+      if (di < 0) return
+      const name = datasets[di]!.label
+      if (name != null && selected[String(name)] === false) return
+      const count = ((datasets[di]!.data as unknown[]) || []).length
+      for (let j = 0; j < count; j++) {
+        const l = barItemLayout(chart, si, j)
+        if (!l) continue
+        const center = horizontal ? l.y + l.height / 2 : l.x + l.width / 2
+        const dist = Math.abs(center - (horizontal ? y : x))
+        if (!best || dist < best.dist) best = { datasetIndex: di, dataIndex: j, dist }
       }
-    }
-    if (data.options?.plugins) {
-      chartOptions.plugins = {
-        ...(defaultOptions.plugins as object),
-        ...(data.options.plugins as object),
-      }
-    } else {
-      chartOptions.plugins = chartOptions.plugins || {}
-    }
-    const plugins = chartOptions.plugins as Record<string, unknown>
-    if (!plugins.datalabels) {
-      const horizontal = (chartOptions as Record<string, unknown>).indexAxis === 'y'
-      const scales = (chartOptions.scales || {}) as Record<string, Record<string, unknown> | undefined>
-      const stacked = !!(scales.x?.stacked || scales.y?.stacked)
-      plugins.datalabels = barLabelOptions(horizontal, stacked)
-    }
-    if (
-      !data.options?.plugins ||
-      !(data.options.plugins as Record<string, unknown>).legend ||
-      !((data.options.plugins as Record<string, Record<string, unknown>>).legend?.display)
-    ) {
-      plugins.legend = plugins.legend || {}
-      ;(plugins.legend as Record<string, unknown>).display = false
-    }
-
-    if ((chartOptions as Record<string, unknown>).indexAxis === 'y') {
-      chartOptions.interaction = { mode: 'index', axis: 'y', intersect: false }
-      const totalValue = datasets.reduce((sum, ds) => {
-        return sum + ((ds.data as number[]) || []).reduce((s: number, v: number) => s + (v || 0), 0)
-      }, 0)
-      if (totalValue > 0) {
-        plugins.tooltip = plugins.tooltip || {}
-        ;(plugins.tooltip as Record<string, unknown>).callbacks = {
-          label: function (context: { raw: number }) {
-            const count = context.raw || 0
-            const pct = ((count / totalValue) * 100).toFixed(1)
-            return `${count} issues (${pct}%)`
-          },
-        }
-      }
-      const scales = chartOptions.scales as Record<string, Record<string, unknown>>
-      if (scales?.y) {
-        scales.y.ticks = scales.y.ticks || {}
-        ;(scales.y.ticks as Record<string, unknown>).callback = function (
-          this: { getLabelForValue: (v: number) => string },
-          value: number,
-        ) {
-          const label = this.getLabelForValue(value)
-          return label ? label.replace(/\s*\(.*?\)/, '') : label
-        }
-      }
-    }
-
-    chartRef.current = new ChartJS(ctx, {
-      type: 'bar',
-      data: { labels, datasets: datasets as never[] },
-      options: chartOptions as never,
     })
-
-    return () => {
-      chartRef.current?.destroy()
-      chartRef.current = null
-    }
-  }, [data, openPrListLightbox])
+    return best
+  }
 
   if (data.items) {
     const items = data.items
@@ -272,9 +254,7 @@ export default function BarChart({ data }: { data: BarChartData }) {
 
   return (
     <>
-      <div className="bar-diagram">
-        <canvas ref={canvasRef} />
-      </div>
+      <div className="bar-diagram" ref={ref} />
       {prList && (
         <PrListLightbox
           title={prList.title}

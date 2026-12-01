@@ -23,6 +23,50 @@ func newAuthorizer(store database.ConfigStore, cfg AuthConfig, dir authz.Directo
 	return &Authorizer{store: store, cfg: cfg, dir: dir}
 }
 
+func (a *Authorizer) allowsSystemFullsendWorkflow(ctx context.Context, workflowName string) (bool, error) {
+	if workflowName == "" {
+		return false, nil
+	}
+	dashboards, err := a.store.ListDashboardRows(ctx, "system", database.SystemDashboardOwnerID)
+	if err != nil {
+		return false, err
+	}
+	for _, dashboard := range dashboards {
+		if dashboard.DashboardID != "system-fullsend" {
+			continue
+		}
+		for _, diagram := range dashboard.Diagrams {
+			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/"+workflowName) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, workflowName string) (bool, error) {
+	switch workflowName {
+	case "aisdlcstationcostsoverview", "aisdlcstationcostsbymodel", "aisdlcstationcostsruns", "aisdlcstationcostsovertime":
+	default:
+		return false, nil
+	}
+	dashboards, err := a.store.ListDashboardRows(ctx, "team", teamID)
+	if err != nil {
+		return false, err
+	}
+	for _, dashboard := range dashboards {
+		if dashboard.DashboardID != "aisdlc-station-costs" {
+			continue
+		}
+		for _, diagram := range dashboard.Diagrams {
+			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/"+workflowName) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (a *Authorizer) Resolve(ctx context.Context, id Identity) (authz.Grant, error) {
 	tree, err := loadTree(ctx, a.store)
 	if err != nil {

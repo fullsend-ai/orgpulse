@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/fullsend-ai/orgpulse/internal/database"
 )
 
 // spaIndexHTML stands in for the embedded PatternFly shell.
@@ -116,6 +118,23 @@ func TestAPIAndMetricsRoutes(t *testing.T) {
 	}
 }
 
+func TestAPIStagingWorkflowRoutesRequireAuthentication(t *testing.T) {
+	store := database.NewMemStore()
+	srv := New(0, false, fstest.MapFS{}, nil, store, nil, FrontendConfig{}, &WorkflowExecutor{}, AIAssistConfig{}, nil, nil, "")
+
+	for _, path := range []string{
+		"/api/workflows/staging/example",
+		"/api/workflows/staging/example/1",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			req := httptest.NewRequest(method, path, strings.NewReader(`{}`))
+			if w := serve(srv, req); w.Code != http.StatusUnauthorized {
+				t.Errorf("%s %s: got %d, want %d", method, path, w.Code, http.StatusUnauthorized)
+			}
+		}
+	}
+}
+
 func TestContractSecurityHeaders(t *testing.T) {
 	srv := newContractServer(false)
 	w := serve(srv, httptest.NewRequest("GET", "/health/live", nil))
@@ -132,6 +151,8 @@ func TestContractSecurityHeaders(t *testing.T) {
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
 		t.Errorf("Content-Security-Policy = %q, want default-src 'self'", csp)
+	} else if !strings.Contains(csp, "frame-src https: http:") {
+		t.Errorf("Content-Security-Policy = %q, want external frame sources", csp)
 	}
 }
 

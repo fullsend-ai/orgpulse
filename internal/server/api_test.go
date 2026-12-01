@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -69,6 +70,225 @@ func TestExtractAPIKeyEmpty(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	if got := extractAPIKey(r); got != "" {
 		t.Errorf("expected empty, got %q", got)
+	}
+}
+
+func TestValidateExternalDashboardConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{name: "valid HTTPS URL", config: `{"url":"https://dashboard.example.com/overview"}`},
+		{name: "valid HTTP URL", config: `{"url":"http://dashboard.example.com/overview"}`},
+		{name: "missing config", want: "external dashboard config.url is required"},
+		{name: "missing URL", config: `{}`, want: "external dashboard config.url must be an absolute HTTP(S) URL"},
+		{name: "relative URL", config: `{"url":"/overview"}`, want: "external dashboard config.url must be an absolute HTTP(S) URL"},
+		{name: "unsupported scheme", config: `{"url":"javascript:alert(1)"}`, want: "external dashboard config.url must be an absolute HTTP(S) URL"},
+		{name: "array config", config: `[]`, want: "external dashboard config must be an object"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validateDashboardConfig("external", json.RawMessage(tc.config)); got != tc.want {
+				t.Errorf("validateDashboardConfig() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateExternalDashboardDiagrams(t *testing.T) {
+	if got := validateDashboardDiagrams("external", []database.DiagramRow{{Position: 1, Type: "json"}}); got != "external dashboards cannot have diagrams" {
+		t.Errorf("validateDashboardDiagrams() = %q", got)
+	}
+	if got := validateDashboardDiagrams("external", nil); got != "" {
+		t.Errorf("validateDashboardDiagrams() = %q, want empty error", got)
+	}
+}
+
+func TestWorkflowTokenHandlersKeepValuesWriteOnly(t *testing.T) {
+	store := database.NewMemStore()
+	const secret = "workflow-token-value"
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/workflow-tokens", strings.NewReader(`{"key":"metrics-service","description":"Metrics API","token":"`+secret+`"}`))
+	response := httptest.NewRecorder()
+	workflowTokenCreateHandler(store).ServeHTTP(response, request)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create status = %d: %s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), secret) {
+		t.Fatalf("create response exposed token: %s", response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/workflow-tokens", nil)
+	response = httptest.NewRecorder()
+	workflowTokenListHandler(store).ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("list status = %d: %s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), secret) {
+		t.Fatalf("list response exposed token: %s", response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodPut, "/api/v1/workflow-tokens/metrics-service", strings.NewReader(`{"description":"Updated","token":"replacement-value"}`))
+	request.SetPathValue("key", "metrics-service")
+	response = httptest.NewRecorder()
+	workflowTokenUpdateHandler(store).ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("update status = %d: %s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), "replacement-value") {
+		t.Fatalf("update response exposed token: %s", response.Body.String())
+	}
+
+	value, err := store.ResolveWorkflowToken(context.Background(), "metrics-service")
+	if err != nil || value != "replacement-value" {
+		t.Fatalf("resolved token = %q, %v", value, err)
+	}
+
+	request = httptest.NewRequest(http.MethodDelete, "/api/v1/workflow-tokens/metrics-service", nil)
+	request.SetPathValue("key", "metrics-service")
+	response = httptest.NewRecorder()
+	workflowTokenDeleteHandler(store).ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestWorkflowExportImportRemapsSchemaReferences(t *testing.T) {
+	source := database.NewMemStore()
+	ctx := context.Background()
+	if _, err := source.CreateJsonSchema(ctx, database.JsonSchemaRow{Name: "unused"}); err != nil {
+		t.Fatalf("create unused source schema: %v", err)
+	}
+	sourceSchemaID, err := source.CreateJsonSchema(ctx, database.JsonSchemaRow{
+		Name:       "workflow-output",
+		JsonSchema: `{"type":"object"}`,
+	})
+	if err != nil {
+		t.Fatalf("create source schema: %v", err)
+	}
+	workflowID, err := source.CreateWorkflow(ctx, database.WorkflowRow{
+		Name:         "exported-workflow",
+		InputScript:  "input",
+		OutputScript: "output",
+		Tests: []database.WorkflowTestCase{{
+			Name:     "output",
+			SchemaID: sourceSchemaID,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("create source workflow: %v", err)
+	}
+
+	exportRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/workflows/%d/export", workflowID), nil)
+	exportRequest.SetPathValue("id", fmt.Sprint(workflowID))
+	exportRecorder := httptest.NewRecorder()
+	workflowExportHandler(source).ServeHTTP(exportRecorder, exportRequest)
+	if exportRecorder.Code != http.StatusOK {
+		t.Fatalf("export status = %d, want %d: %s", exportRecorder.Code, http.StatusOK, exportRecorder.Body.String())
+	}
+
+	var bundle WorkflowBundle
+	if err := json.NewDecoder(exportRecorder.Body).Decode(&bundle); err != nil {
+		t.Fatalf("decode export: %v", err)
+	}
+	if len(bundle.JsonSchemas) != 1 || bundle.JsonSchemas[0].ID != 1 {
+		t.Fatalf("exported schema references = %#v, want one schema with ID 1", bundle.JsonSchemas)
+	}
+	if got := bundle.Workflow.Tests[0].SchemaID; got != bundle.JsonSchemas[0].ID {
+		t.Fatalf("exported test schema ID = %d, want bundle reference %d", got, bundle.JsonSchemas[0].ID)
+	}
+
+	destination := database.NewMemStore()
+	if _, err := destination.CreateJsonSchema(ctx, database.JsonSchemaRow{Name: "existing-schema"}); err != nil {
+		t.Fatalf("create destination schema: %v", err)
+	}
+	body, err := json.Marshal(bundle)
+	if err != nil {
+		t.Fatalf("encode bundle: %v", err)
+	}
+	importRequest := httptest.NewRequest(http.MethodPost, "/api/v1/workflows/import", bytes.NewReader(body))
+	importRecorder := httptest.NewRecorder()
+	workflowImportHandler(destination).ServeHTTP(importRecorder, importRequest)
+	if importRecorder.Code != http.StatusCreated {
+		t.Fatalf("import status = %d, want %d: %s", importRecorder.Code, http.StatusCreated, importRecorder.Body.String())
+	}
+
+	imported, err := destination.GetWorkflowByName(ctx, "exported-workflow")
+	if err != nil {
+		t.Fatalf("get imported workflow: %v", err)
+	}
+	if imported == nil || len(imported.Tests) != 1 {
+		t.Fatalf("imported workflow tests = %#v, want one test", imported)
+	}
+	destinationSchema, err := destination.GetJsonSchemaByName(ctx, "workflow-output")
+	if err != nil {
+		t.Fatalf("get imported schema: %v", err)
+	}
+	if destinationSchema == nil {
+		t.Fatal("imported schema not found")
+	}
+	if got := imported.Tests[0].SchemaID; got != destinationSchema.ID {
+		t.Errorf("imported test schema ID = %d, want destination schema ID %d", got, destinationSchema.ID)
+	}
+}
+
+func TestWorkflowBackupHandler(t *testing.T) {
+	store := database.NewMemStore()
+	ctx := context.Background()
+	firstID, err := store.CreateWorkflow(ctx, database.WorkflowRow{Name: "first", InputScript: "input", OutputScript: "output"})
+	if err != nil {
+		t.Fatalf("create first workflow: %v", err)
+	}
+	archivedID, err := store.CreateWorkflow(ctx, database.WorkflowRow{Name: "archived", InputScript: "input", OutputScript: "output"})
+	if err != nil {
+		t.Fatalf("create archived workflow: %v", err)
+	}
+	if err := store.ArchiveWorkflow(ctx, archivedID); err != nil {
+		t.Fatalf("archive workflow: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/workflows/export", nil)
+	response := httptest.NewRecorder()
+	workflowBackupHandler(store).ServeHTTP(response, req)
+	if response.Code != http.StatusOK {
+		t.Fatalf("backup status = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
+	if got := response.Header().Get("Content-Type"); got != "application/zip" {
+		t.Errorf("Content-Type = %q, want application/zip", got)
+	}
+	if got := response.Header().Get("Content-Disposition"); got != "attachment; filename=workflows-backup.zip" {
+		t.Errorf("Content-Disposition = %q", got)
+	}
+
+	archive, err := zip.NewReader(bytes.NewReader(response.Body.Bytes()), int64(response.Body.Len()))
+	if err != nil {
+		t.Fatalf("read backup zip: %v", err)
+	}
+	if len(archive.File) != 2 {
+		t.Fatalf("backup files = %d, want 2", len(archive.File))
+	}
+	got := make(map[string]WorkflowBundle, len(archive.File))
+	for _, file := range archive.File {
+		contents, err := file.Open()
+		if err != nil {
+			t.Fatalf("open %q: %v", file.Name, err)
+		}
+		var bundle WorkflowBundle
+		err = json.NewDecoder(contents).Decode(&bundle)
+		contents.Close()
+		if err != nil {
+			t.Fatalf("decode %q: %v", file.Name, err)
+		}
+		got[file.Name] = bundle
+	}
+	if bundle, ok := got["first.json"]; !ok || bundle.Workflow.ID != 0 || bundle.Workflow.Name != "first" {
+		t.Errorf("first bundle = %#v", bundle)
+	}
+	if bundle, ok := got["archived.json"]; !ok || bundle.Workflow.ID != 0 || bundle.Workflow.Name != "archived" || !bundle.Workflow.Archived {
+		t.Errorf("archived bundle = %#v", bundle)
+	}
+	if firstID == archivedID {
+		t.Error("workflow IDs must be distinct")
 	}
 }
 

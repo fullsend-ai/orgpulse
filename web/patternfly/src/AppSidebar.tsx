@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { Fragment, useRef } from 'react'
 import {
   Nav,
   NavItem,
@@ -68,6 +68,20 @@ export function AppSidebar({
   onSettingsClick,
 }: AppSidebarProps) {
   const isHome = !activeDashboard
+  const isStationCosts = (dashboard: Dashboard) => dashboard.owner_type === 'team'
+    && dashboard.type === 'station-usage'
+  const teamDashboards = dashboards.filter(dashboard => dashboard.owner_type === 'team' && !isStationCosts(dashboard))
+  const stationCosts = dashboards.filter(isStationCosts)
+  const aisdlcIndex = teamDashboards.findIndex(dashboard => dashboard.dashboard_id === 'aisdlc')
+  const teamNavigation = [...teamDashboards]
+  teamNavigation.splice(aisdlcIndex >= 0 ? aisdlcIndex + 1 : teamNavigation.length, 0, ...stationCosts)
+  const dashboardSections = [
+    { label: 'Infrastructure', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'system') },
+    { label: 'Organization', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'org') },
+    { label: 'Product', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'product') },
+    { label: 'Team Metrics', dashboards: teamNavigation },
+  ]
+  const visibleDashboards = dashboardSections.flatMap(section => section.dashboards)
   const hasToggled = useRef(false)
   const animate = hasToggled.current
   if (!hasToggled.current) hasToggled.current = true
@@ -96,8 +110,8 @@ export function AppSidebar({
               <HomeIcon />
             </button>
           </Tooltip>
-          {dashboards.map(db => (
-            <Tooltip key={db.dashboard_id} content={db.title} position="right">
+          {visibleDashboards.map(db => (
+            <Tooltip key={db.auto_id} content={db.title} position="right">
               <button
                 className={`sidebar-rail__item${activeDashboard === db.dashboard_id ? ' sidebar-rail__item--active' : ''}`}
                 onClick={() => { onDashboardSelect(db.dashboard_id); onToggle() }}
@@ -164,16 +178,21 @@ export function AppSidebar({
             >
               Home
             </NavItem>
-            {dashboards.map(db => (
-              <NavItem
-                key={db.dashboard_id}
-                itemId={db.dashboard_id}
-                isActive={activeDashboard === db.dashboard_id}
-                onClick={() => onDashboardSelect(db.dashboard_id)}
-                icon={<DashboardIcon name={db.icon} />}
-              >
-                {db.title}
-              </NavItem>
+            {dashboardSections.map(section => section.dashboards.length > 0 && (
+              <Fragment key={section.label}>
+                <li className="sidebar-nav-section">{section.label}</li>
+                {section.dashboards.map(db => (
+                  <NavItem
+                    key={db.auto_id}
+                    itemId={db.dashboard_id}
+                    isActive={activeDashboard === db.dashboard_id}
+                    onClick={() => onDashboardSelect(db.dashboard_id)}
+                    icon={<DashboardIcon name={db.icon} />}
+                  >
+                    {db.title}
+                  </NavItem>
+                ))}
+              </Fragment>
             ))}
           </NavList>
         </Nav>

@@ -39,5 +39,11 @@ only; the server logs a warning at startup when any is enabled:
 - Set `AUTH_EMAIL_DOMAINS` to your identity provider's email domain(s).
 - Set `CONFIG_ENCRYPTION_KEY` so stored integration tokens are encrypted.
 - Use TLS for both MySQL connections (`*_TLS_CA_BUNDLE_PATH`).
+- Workflow editors can make the server fetch any public URL through a
+  workflow's `settings.json` `pullJSONURL`. Fetches go through the same
+  outbound address guard as other user-supplied endpoints.
+  Private and loopback addresses are reachable by default; set
+  `DEVLAKE_BLOCK_PRIVATE_ENDPOINTS=true` where no private endpoints are
+  needed, and restrict pod egress if workflows should only reach known hosts.
 
 See [README.md](README.md) for every setting.

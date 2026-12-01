@@ -111,6 +111,7 @@ export class WorkflowHistoryPanel {
         description: ver.description,
         input_script: ver.input_script,
         output_script: ver.output_script,
+        settings: ver.settings || "",
         test_input: ver.test_input,
         queries: ver.queries,
         tests: ver.tests,
@@ -120,6 +121,7 @@ export class WorkflowHistoryPanel {
       if (current) {
         current.input_script = ver.input_script;
         current.output_script = ver.output_script;
+        current.settings = ver.settings || "";
         current.test_input = ver.test_input || "{}";
         current.queries = ver.queries || [];
         current.tests = ver.tests || [];
@@ -290,8 +292,10 @@ function buildVersionDetailHtml(
     </div>
     <h3>input.js</h3>
     <pre>${esc(ver.input_script || "")}</pre>
+    ${ver.pull_data_script ? `<h3>pulldata.js</h3><pre>${esc(ver.pull_data_script)}</pre>` : ""}
     <h3>output.js</h3>
     <pre>${esc(ver.output_script || "")}</pre>
+    ${ver.settings ? `<h3>settings.json</h3><pre>${esc(ver.settings)}</pre>` : ""}
     ${queriesHtml ? `<h3>SQL Queries</h3>${queriesHtml}` : ""}
   `);
 }

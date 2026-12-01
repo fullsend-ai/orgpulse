@@ -40,7 +40,7 @@ type FrontendConfig struct {
 	AuthEmailDomains     []string        `json:"-"`
 	Membership           authz.Directory `json:"-"`
 	// AllowPrivateEndpoints lets user-supplied endpoints resolve to private
-	// addresses (DEVLAKE_ALLOW_PRIVATE_ENDPOINTS).
+	// addresses (allowed unless DEVLAKE_BLOCK_PRIVATE_ENDPOINTS is set).
 	AllowPrivateEndpoints bool `json:"-"`
 }
 
@@ -125,7 +125,7 @@ func New(port int, enablePprof bool, staticFS fs.FS, store database.Store, mysql
 			if err != nil {
 				return err
 			}
-			return authorizeMetricRaw(r.Context(), az, ident, body, r.URL.Query())
+			return authorizeMetricRaw(r.Context(), az, ident, body, r.URL.Query(), r.PathValue("name"))
 		})
 		mux.HandleFunc("GET /workflows/production/{name}", proxy)
 		mux.HandleFunc("POST /workflows/production/{name}", proxy)
@@ -199,10 +199,10 @@ func crossOriginProtection(next http.Handler) http.Handler {
 
 // contentSecurityPolicy only allows scripts bundled with the app. Diagram
 // endpoints and images may live on other hosts, so connect-src and img-src
-// stay open; inline styles are used by PatternFly and Chart.js.
+// stay open; inline styles are used by PatternFly and ECharts.
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: https: http:; font-src 'self' data:; connect-src *; " +
-	"object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+	"frame-src https: http:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +305,24 @@ func configKeysHandler(w http.ResponseWriter, r *http.Request) {
 
 func dashboardTemplateCatalogHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if _, err := w.Write([]byte(schemas.DashboardTemplatesJSON)); err != nil {
+	var templates []database.DashboardRow
+	if err := json.Unmarshal([]byte(schemas.DashboardTemplatesJSON), &templates); err != nil {
+		logging.FromContext(r.Context()).Error("parse dashboard templates", "err", err)
+		writeError(w, http.StatusInternalServerError, "dashboard templates unavailable")
+		return
+	}
+	catalog := templates[:0]
+	for _, template := range templates {
+		if template.OwnerType != "system" {
+			catalog = append(catalog, template)
+		}
+	}
+	data, err := json.Marshal(catalog)
+	if err != nil {
+		logging.FromContext(r.Context()).Error("encode dashboard templates", "err", err)
+		return
+	}
+	if _, err := w.Write(data); err != nil {
 		logging.FromContext(r.Context()).Error("write error", "err", err, "path", r.URL.Path)
 		return
 	}

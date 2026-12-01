@@ -281,8 +281,9 @@ function activateBrowseMode(
           description: description?.trim() || undefined,
           input_script:
             "// Transform the HTTP request body into named SQL parameters.\n// The global variable `input` contains the parsed JSON body.\n// The last expression is used as the return value (ES5.1, no `return`).\n\n({\n  \n})\n",
+		  pull_data_script: "",
           output_script:
-            "// Transform query results into the final HTTP response.\n// Globals: `input` (from input.js), `results` (map of query label -> rows).\n// The last expression is used as the return value (ES5.1, no `return`).\n\n({\n  \n})\n",
+            "// Transform query results into the final HTTP response.\n// Globals: `input` (from input.js), `results` (map of query label -> rows),\n// `pulledJSON` (document fetched from settings.json `pullJSONURL`, if set).\n// The last expression is used as the return value (ES5.1, no `return`).\n\n({\n  \n})\n",
           queries: defaultQueries(),
         });
         await openWorkflowInNewWindow(api, diskProvider, wf.id);
@@ -474,8 +475,9 @@ function activateWorkflowMode(
           description: description?.trim() || undefined,
           input_script:
             "// Transform the HTTP request body into named SQL parameters.\n// The global variable `input` contains the parsed JSON body.\n// The last expression is used as the return value (ES5.1, no `return`).\n\n({\n  \n})\n",
+		  pull_data_script: "",
           output_script:
-            "// Transform query results into the final HTTP response.\n// Globals: `input` (from input.js), `results` (map of query label -> rows).\n// The last expression is used as the return value (ES5.1, no `return`).\n\n({\n  \n})\n",
+            "// Transform query results into the final HTTP response.\n// Globals: `input` (from input.js), `results` (map of query label -> rows),\n// `pulledJSON` (document fetched from settings.json `pullJSONURL`, if set).\n// The last expression is used as the return value (ES5.1, no `return`).\n\n({\n  \n})\n",
           queries: defaultQueries(),
         });
         const tempProvider = new WorkflowDiskProvider(api);

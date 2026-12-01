@@ -5,9 +5,10 @@ import { useAdmin } from './AdminContext'
 interface DiagramConfig {
   position: number
   type: string
-  endpoint: string
+  endpoint?: string
   span?: number
   title?: string
+  text?: string
   description?: string
   ai_analytics: boolean
 }
@@ -27,15 +28,16 @@ interface Dashboard {
   jira_project?: string
   icon?: string
   category?: string
+  config?: unknown
   diagrams?: DiagramConfig[]
 }
 
-export default function DashboardsPanel() {
+export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: boolean }) {
   const { toast, openModal, closeModal, confirm, consumeNavParams } = useAdmin()
   const [items, setItems] = useState<Dashboard[]>([])
   const [loading, setLoading] = useState(false)
-  const [ownerType, setOwnerType] = useState<'org' | 'product' | 'team'>('org')
-  const [ownerId, setOwnerId] = useState('')
+  const [ownerType, setOwnerType] = useState<'org' | 'product' | 'team' | 'system'>(systemOnly ? 'system' : 'org')
+  const [ownerId, setOwnerId] = useState(systemOnly ? 'system' : '')
   const didInit = useRef(false)
 
   const load = useCallback(async (ot?: string, oi?: string) => {
@@ -61,13 +63,15 @@ export default function DashboardsPanel() {
     if (didInit.current) return
     didInit.current = true
     const p = consumeNavParams()
-    if (p.ownerType && p.ownerId) {
+    if (systemOnly) {
+      void load('system', 'system')
+    } else if (p.ownerType && p.ownerId) {
       const ot = p.ownerType as 'org' | 'product' | 'team'
       setOwnerType(ot)
       setOwnerId(p.ownerId)
       void load(ot, p.ownerId)
     }
-  }, [consumeNavParams, load])
+  }, [consumeNavParams, load, systemOnly])
 
   const openAdd = () => {
     let dashOwnerType = ownerType
@@ -78,6 +82,7 @@ export default function DashboardsPanel() {
     let description = ''
     let icon = ''
     let category = ''
+    let externalURL = ''
     const Form = () => {
       const [fOwnerType, setFOwnerType] = useState(dashOwnerType)
       const [fOwnerId, setFOwnerId] = useState(dashOwnerId)
@@ -87,23 +92,25 @@ export default function DashboardsPanel() {
       const [fDesc, setFDesc] = useState(description)
       const [fIcon, setFIcon] = useState(icon)
       const [fCategory, setFCategory] = useState(category)
+      const [fExternalURL, setFExternalURL] = useState(externalURL)
       dashOwnerType = fOwnerType; dashOwnerId = fOwnerId; dashboardId = fDashId
-      type = fType; title = fTitle; description = fDesc; icon = fIcon; category = fCategory
+      type = fType; title = fTitle; description = fDesc; icon = fIcon; category = fCategory; externalURL = fExternalURL
       return (
         <div>
           <h3 className="adm-modal-title">Add Dashboard</h3>
-          <label>Owner Type
+          {!systemOnly && <label>Owner Type
             <select value={fOwnerType} onChange={e => setFOwnerType(e.target.value as 'org' | 'product' | 'team')}>
               <option value="org">org</option><option value="product">product</option><option value="team">team</option>
             </select>
-          </label>
-          <label>Owner ID<input value={fOwnerId} onChange={e => setFOwnerId(e.target.value)} /></label>
+          </label>}
+          {!systemOnly && <label>Owner ID<input value={fOwnerId} onChange={e => setFOwnerId(e.target.value)} /></label>}
           <label>Dashboard ID<input value={fDashId} onChange={e => setFDashId(e.target.value)} autoFocus /></label>
           <label>Type<input value={fType} onChange={e => setFType(e.target.value)} /></label>
           <label>Title<input value={fTitle} onChange={e => setFTitle(e.target.value)} /></label>
           <label>Description<input value={fDesc} onChange={e => setFDesc(e.target.value)} /></label>
           <label>Icon<input value={fIcon} onChange={e => setFIcon(e.target.value)} placeholder="e.g. ChartLineIcon" /></label>
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
+          {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
@@ -114,6 +121,7 @@ export default function DashboardsPanel() {
                   description: description || undefined,
                   icon: icon || undefined,
                   category: category || undefined,
+                  config: type === 'external' ? { url: externalURL.trim() } : undefined,
                 })
                 toast('Dashboard created', 'success'); closeModal(); void load()
               } catch (e) {
@@ -147,6 +155,10 @@ export default function DashboardsPanel() {
     let jiraProject = full.jira_project || ''
     let icon = full.icon || ''
     let category = full.category || ''
+    let configJson = full.config === undefined ? '' : JSON.stringify(full.config, null, 2)
+    let externalURL = full.type === 'external' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
+      ? String((full.config as { url?: unknown }).url || '')
+      : ''
     let diagramsJson = JSON.stringify(full.diagrams || [], null, 2)
 
     const Form = () => {
@@ -161,11 +173,13 @@ export default function DashboardsPanel() {
       const [fJira, setFJira] = useState(jiraProject)
       const [fIcon, setFIcon] = useState(icon)
       const [fCategory, setFCategory] = useState(category)
+      const [fConfig, setFConfig] = useState(configJson)
+      const [fExternalURL, setFExternalURL] = useState(externalURL)
       const [fDiagrams, setFDiagrams] = useState(diagramsJson)
       dashboardId = fDashId; type = fType; title = fTitle; description = fDesc
       chatUrl = fChatUrl; aiAnalyticsUrl = fAiUrl; defaultSource = fDefaultSrc
       connectionId = fConnId; jiraProject = fJira; icon = fIcon; category = fCategory
-      diagramsJson = fDiagrams
+      configJson = fConfig; externalURL = fExternalURL; diagramsJson = fDiagrams
       return (
         <div>
           <h3 className="adm-modal-title">Edit Dashboard #{d.auto_id}</h3>
@@ -175,23 +189,46 @@ export default function DashboardsPanel() {
           <label>Description<input value={fDesc} onChange={e => setFDesc(e.target.value)} /></label>
           <label>Icon<input value={fIcon} onChange={e => setFIcon(e.target.value)} placeholder="e.g. ChartLineIcon" /></label>
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
+          {fType === 'external' ? (
+            <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>
+          ) : (
+            <>
+              <label>Config (JSON, optional)</label>
+              <textarea
+                className="adm-code-textarea"
+                value={fConfig}
+                onChange={e => setFConfig(e.target.value)}
+                rows={8}
+              />
+            </>
+          )}
           <label>Chat URL<input value={fChatUrl} onChange={e => setFChatUrl(e.target.value)} /></label>
           <label>AI Analytics URL<input value={fAiUrl} onChange={e => setFAiUrl(e.target.value)} /></label>
           <label>Default Source<input value={fDefaultSrc} onChange={e => setFDefaultSrc(e.target.value)} /></label>
           <label>Connection ID<input value={fConnId} onChange={e => setFConnId(e.target.value)} /></label>
           <label>Jira Project<input value={fJira} onChange={e => setFJira(e.target.value)} /></label>
-          <label>Diagrams (JSON)</label>
-          <textarea
-            className="adm-code-textarea"
-            value={fDiagrams}
-            onChange={e => setFDiagrams(e.target.value)}
-            rows={10}
-          />
+          {fType !== 'external' && <>
+            <label>Diagrams (JSON)</label>
+            <textarea
+              className="adm-code-textarea"
+              value={fDiagrams}
+              onChange={e => setFDiagrams(e.target.value)}
+              rows={10}
+            />
+          </>}
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
-              let diagrams: DiagramConfig[]
-              try { diagrams = JSON.parse(diagramsJson) } catch { toast('Invalid diagrams JSON', 'error'); return }
+              let diagrams: DiagramConfig[] = []
+              if (type !== 'external') {
+                try { diagrams = JSON.parse(diagramsJson) } catch { toast('Invalid diagrams JSON', 'error'); return }
+              }
+              let config: unknown
+              if (type === 'external') {
+                config = { url: externalURL.trim() }
+              } else {
+                try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
+              }
               try {
                 await adminApi('PUT', `/api/v1/dashboards/${d.auto_id}`, {
                   dashboard_id: dashboardId, type, title,
@@ -203,6 +240,7 @@ export default function DashboardsPanel() {
                   jira_project: jiraProject || undefined,
                   icon: icon || undefined,
                   category: category || undefined,
+                  config,
                   diagrams,
                 })
                 toast('Dashboard updated', 'success'); closeModal(); void load()
@@ -231,11 +269,13 @@ export default function DashboardsPanel() {
   return (
     <div>
       <div className="adm-toolbar">
+        {systemOnly ? <span>System-level dashboards are shown to every user.</span> : <>
         <select value={ownerType} onChange={e => setOwnerType(e.target.value as 'org' | 'product' | 'team')}>
           <option value="org">org</option><option value="product">product</option><option value="team">team</option>
         </select>
         <input placeholder="Owner ID" value={ownerId} onChange={e => setOwnerId(e.target.value)} onKeyDown={e => e.key === 'Enter' && load()} />
         <button className="adm-btn adm-btn--primary" onClick={() => load()}>Load</button>
+        </>}
         <button className="adm-btn adm-btn--primary" onClick={openAdd}>+ Add Dashboard</button>
       </div>
       {loading ? (

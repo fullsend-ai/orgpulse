@@ -1,5 +1,56 @@
 [
   {
+    "owner_type": "system",
+    "owner_id": "system",
+    "dashboard_id": "system-fullsend",
+    "type": "system-fullsend",
+    "title": "Fullsend Analytics",
+    "description": "System-wide Fullsend adoption, activity, quality, and autonomy metrics.",
+    "icon": "TachometerAltIcon",
+    "category": "Infrastructure",
+    "config": {
+      "dropdowns": [
+        {
+          "label": "System",
+          "reference": "systems",
+          "options": [
+            {"key": "all", "value": "All systems"},
+            {"key": "github", "value": "GitHub"},
+            {"key": "gitlab", "value": "GitLab"}
+          ]
+        },
+        {
+          "label": "Organization",
+          "reference": "org",
+          "options": [
+            {"key": "all", "value": "All organizations"},
+            {"key": "aiengineering", "value": "AI Engineering"},
+            {"key": "ctooffice", "value": "CTO Office"},
+            {"key": "coreplatforms", "value": "Core Platforms"},
+            {"key": "ecosystemengineering", "value": "Ecosystem Engineering"},
+            {"key": "hybridplatforms", "value": "Hybrid Platforms"},
+            {"key": "others", "value": "Others"},
+            {"key": "productsecurity", "value": "Product Security"},
+            {"key": "uie", "value": "UIE"}
+          ]
+        }
+      ]
+    },
+    "diagrams": [
+      {"position": 1, "type": "json", "endpoint": "/workflows/production/fullsendoverview", "span": 3, "ai_analytics": false},
+      {"position": 2, "type": "json", "endpoint": "/workflows/production/fullsendworkdistribution", "span": 3, "ai_analytics": false},
+      {"position": 3, "type": "json", "endpoint": "/workflows/production/fullsendprstatus", "span": 3, "ai_analytics": false},
+      {"position": 4, "type": "json", "endpoint": "/workflows/production/fullsendrejectrate", "span": 3, "ai_analytics": false},
+      {"position": 5, "type": "json", "endpoint": "/workflows/production/fullsendautonomy", "span": 3, "ai_analytics": false},
+      {"position": 6, "type": "json", "endpoint": "/workflows/production/fullsendactivity", "span": 3, "ai_analytics": false},
+      {"position": 7, "type": "json", "endpoint": "/workflows/production/fullsendquality", "span": 3, "ai_analytics": false},
+      {"position": 8, "type": "json", "endpoint": "/workflows/production/fullsendagentcost", "span": 3, "ai_analytics": false},
+      {"position": 9, "type": "json", "endpoint": "/workflows/production/fullsendversion", "span": 3, "ai_analytics": false},
+      {"position": 10, "type": "json", "endpoint": "/workflows/production/fullsendadoption", "span": 3, "ai_analytics": false},
+      {"position": 11, "type": "json", "endpoint": "/workflows/production/fullsendforges", "span": 3, "ai_analytics": false}
+    ]
+  },
+  {
     "dashboard_id": "prcycletime",
     "type": "prcycletime",
     "title": "PR Cycle Time",
@@ -88,6 +139,20 @@
       {"position": 3, "type": "json", "endpoint": "/workflows/production/aisdlcstrategyconversion", "span": 2, "ai_analytics": true, "description": "RFE to strategy conversion stats.", "documentation_url": "https://github.com/fullsend-ai/orgpulse/blob/main/docs/orgpulse-user-guide.md#aisdlc", "params": {"view": "stats"}},
       {"position": 4, "type": "json", "endpoint": "/workflows/production/aisdlcstrategyconversion", "ai_analytics": true, "description": "Flow of RFEs through strategy conversion stages.", "documentation_url": "https://github.com/fullsend-ai/orgpulse/blob/main/docs/orgpulse-user-guide.md#aisdlc", "params": {"view": "flow"}},
       {"position": 5, "type": "json", "endpoint": "/workflows/production/aisdlcstrategyconversion", "ai_analytics": true, "description": "Source RFE and strategy pairs.", "documentation_url": "https://github.com/fullsend-ai/orgpulse/blob/main/docs/orgpulse-user-guide.md#aisdlc", "params": {"view": "pairs"}}
+    ]
+  },
+  {
+    "dashboard_id": "aisdlc-station-costs",
+    "type": "station-usage",
+    "title": "AISDLC Station Costs",
+    "description": "Reported AI costs and token usage across collected station runs.",
+    "icon": "ChartBarIcon",
+    "category": "",
+    "diagrams": [
+      {"position": 0, "type": "json", "endpoint": "/workflows/production/aisdlcstationcostsoverview", "title": "Usage overview", "ai_analytics": true},
+      {"position": 1, "type": "json", "endpoint": "/workflows/production/aisdlcstationcostsovertime", "title": "Cost over time", "ai_analytics": true},
+      {"position": 2, "type": "json", "endpoint": "/workflows/production/aisdlcstationcostsbymodel", "title": "Cost by model", "ai_analytics": true},
+      {"position": 3, "type": "json", "endpoint": "/workflows/production/aisdlcstationcostsruns", "title": "Run details", "ai_analytics": true}
     ]
   }
 ]

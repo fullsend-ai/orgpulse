@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "bar.schema.json",
   "title": "Bar Visualization",
-  "description": "Horizontal or vertical bar chart rendered via Chart.js.",
+  "description": "Horizontal or vertical bar chart (Chart.js-style config, rendered with ECharts).",
   "type": "object",
   "required": ["type", "label", "description", "lastupdate", "data"],
   "properties": {

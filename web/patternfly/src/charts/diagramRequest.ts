@@ -4,6 +4,7 @@ interface DashboardTypeParamSpec {
   configKeys: string[]
   build: (config: Record<string, string>) => Record<string, unknown>
   omitRepos?: boolean
+  omitTimeRange?: boolean
 }
 
 function splitKeys(value: string | undefined): string[] {
@@ -31,6 +32,30 @@ export const DASHBOARD_TYPE_PARAMS: Record<string, DashboardTypeParamSpec> = {
     },
     omitRepos: true,
   },
+  'system-fullsend': {
+    configKeys: [],
+    build: () => ({}),
+    omitRepos: true,
+    omitTimeRange: true,
+  },
+  'product-dashboard': {
+    configKeys: [],
+    build: () => ({}),
+    omitRepos: true,
+    omitTimeRange: true,
+  },
+  external: {
+    configKeys: [],
+    build: () => ({}),
+    omitRepos: true,
+    omitTimeRange: true,
+  },
+  'org-dashboard': {
+    configKeys: [],
+    build: () => ({}),
+    omitRepos: true,
+    omitTimeRange: true,
+  },
 }
 
 export interface TypeParams {
@@ -46,6 +71,10 @@ export function hasTypeParams(dashboardType: string): boolean {
 // owner/name in the request and no repository filter.
 export function usesRepoFilter(dashboardType: string | undefined): boolean {
   return !dashboardType || !hasTypeParams(dashboardType) || !DASHBOARD_TYPE_PARAMS[dashboardType].omitRepos
+}
+
+export function usesTimeRange(dashboardType: string | undefined): boolean {
+  return !dashboardType || !hasTypeParams(dashboardType) || !DASHBOARD_TYPE_PARAMS[dashboardType].omitTimeRange
 }
 
 export function resolveTypeParams(dashboardType: string, teamConfig: TeamConfig): TypeParams {
@@ -67,12 +96,13 @@ export function buildDiagramBody(
   body: Record<string, unknown>,
   typeParams: Record<string, unknown>,
   diagram: Pick<Diagram, 'params'>,
+  dashboardParams: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const diagramParams = diagram.params && typeof diagram.params === 'object' && !Array.isArray(diagram.params)
     ? diagram.params
     : {}
   const merged: Record<string, unknown> = { ...body }
-  for (const [key, value] of Object.entries({ ...typeParams, ...diagramParams })) {
+  for (const [key, value] of Object.entries({ ...dashboardParams, ...typeParams, ...diagramParams })) {
     if (!(key in merged)) merged[key] = value
   }
   return merged
@@ -87,10 +117,27 @@ export function buildBody(
   timeRange: string,
   customFrom: string,
   customTo: string,
+  scope?: Record<string, unknown>,
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {}
 
-  if (dashboard.type === 'issuecycletime') {
+  if (dashboard.type === 'station-usage') {
+    body.station = scope?.station || 'all'
+    body.team_id = dashboard.owner_id
+  }
+  if (dashboard.type === 'system-fullsend') {
+    return { systems: scope?.systems || 'all', org: scope?.org || 'all' }
+  }
+  if (dashboard.type === 'product-dashboard') {
+    return { ...scope, productid: scope?.productid || '' }
+  }
+  if (dashboard.type === 'org-dashboard') {
+    return { ...scope, orgid: scope?.orgid || '' }
+  }
+
+  if (dashboard.type === 'station-usage') {
+    // Shared station workflows use their server-controlled source scope.
+  } else if (dashboard.type === 'issuecycletime') {
     body.owner = repos.map(r => r.owner)
     body.name = repos.map(r => r.name)
     body.projects = selectedProjects.length > 0

@@ -40,6 +40,7 @@ export interface Diagram {
   endpoint: string
   span?: number
   title?: string
+  text?: string
   description?: string
   documentation_url?: string
   ai_analytics: boolean
@@ -49,7 +50,7 @@ export interface Diagram {
 export interface Dashboard {
   auto_id: number
   dashboard_id: string
-  owner_type: 'org' | 'product' | 'team'
+  owner_type: 'org' | 'product' | 'team' | 'system'
   owner_id: string
   type: string
   title: string
@@ -58,6 +59,7 @@ export interface Dashboard {
   jira_project?: string
   icon?: string
   category?: string
+  config?: unknown
   diagrams?: Diagram[]
 }
 
@@ -213,9 +215,10 @@ export interface DashboardTemplate {
   diagrams: Array<{
     position: number
     type: string
-    endpoint: string
+    endpoint?: string
     span?: number
-    title: string
+    title?: string
+    text?: string
     ai_analytics: boolean
     description?: string
     params?: Record<string, unknown>

@@ -71,7 +71,9 @@ trusted to activate and load the workflow files.
 
 ```
 input.js              # Input transformation (ES5.1)
+pulldata.js           # Optional REST data collection (commented example included)
 output.js             # Output transformation (ES5.1)
+settings.json         # Workflow settings (see below)
 test_input.json       # Default test input for manual runs
 sql/
   step-0/             # First query stage (parallel)
@@ -90,6 +92,37 @@ docs/                 # Reference documentation
   queries/
   scripts/
 ```
+
+### settings.json
+
+### pulldata.js
+
+This optional script runs in parallel with SQL and `pullJSONURL`. It has a commented
+example in every checked-out workflow. Use `rest.get/post/put/patch/delete` (or
+`rest.request`) and `tokens.get(key)`, then assign data to `context`; `output.js`
+receives that object as `context`.
+
+Optional workflow settings, stored with the workflow and published with it:
+
+```json
+{
+  "pullJSONURL": "https://example.com/data.json"
+}
+```
+
+| Key | Description |
+|---|---|
+| `pullJSONURL` | Optional. A JSON document fetched with `GET` on every run, in parallel with the SQL queries. `output.js` receives it as the `pulledJSON` global. The server caches responses per URL for about 5 minutes, so metrics on the same dashboard share one fetch. SQL queries keep working; a workflow can use the URL, SQL, or both. |
+
+- `pulledJSON` is only available in `output.js`, not in `input.js` or SQL.
+- **LFM: Run Workflow** shows the fetched document in a **Pulled JSON** tab. Re-running
+  the output stage from the result panel reuses it.
+- Test cases call the real URL. A failed fetch, a non-2xx response or invalid JSON fails
+  the run with a `pull_json` error.
+- An invalid `settings.json` (not a JSON object, or `pullJSONURL` not an http/https URL)
+  is rejected when the draft is saved.
+- Leave `pullJSONURL` empty (`""`) to disable it. The generated `docs/WORKFLOW_GUIDE.md`
+  has examples.
 
 ## Workflow Actions
 
@@ -190,7 +223,7 @@ local changes with upstream:
 - The refresh icon re-reads the staging version from the server, for example
   after someone else published.
 
-Only workflow files are compared: `input.js`, `output.js`, `test_input.json`,
+Only workflow files are compared: `input.js`, `output.js`, `settings.json`, `test_input.json`,
 `sql/`, and `tests/`. Reference docs, `AGENTS.md`, and `CLAUDE.md` are ignored.
 If the workflow was never published, every file shows as added.
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sankey.schema.json",
   "title": "Sankey Visualization",
-  "description": "Sankey flow diagram rendered via chartjs-chart-sankey plugin.",
+  "description": "Sankey flow diagram (chartjs-chart-sankey-style data, rendered with ECharts).",
   "type": "object",
   "required": ["type", "label", "description", "lastupdate", "data"],
   "properties": {

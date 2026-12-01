@@ -28,7 +28,9 @@ export interface WorkflowListEntry {
   name: string;
   description?: string;
   input_script: string;
+  pull_data_script?: string;
   output_script: string;
+  settings?: string;
   test_input?: string;
   version: number;
   has_draft?: boolean;
@@ -52,7 +54,9 @@ export interface WorkflowVersion {
   name: string;
   description?: string;
   input_script: string;
+  pull_data_script?: string;
   output_script: string;
+  settings?: string;
   test_input?: string;
   tests?: WorkflowTestCase[];
   queries?: WorkflowQuery[];
@@ -208,6 +212,7 @@ export class ApiClient {
     name: string;
     description?: string;
     input_script: string;
+    pull_data_script?: string;
     output_script: string;
     queries?: WorkflowQuery[];
   }): Promise<Workflow> {

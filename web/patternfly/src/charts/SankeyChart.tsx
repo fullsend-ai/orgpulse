@@ -1,6 +1,5 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
-import { Chart as ChartJS } from 'chart.js'
-import './chartSetup'
+import { useState } from 'react'
+import { PALETTE, TOOLTIP_STYLE, escapeHtml, useEChart, type EChartsType } from './chartSetup'
 import { Portal } from '../Portal'
 import { safeHref } from '../safeUrl'
 
@@ -19,6 +18,7 @@ interface SankeyDataset {
   column?: Record<string, number>
   size?: string
   minFlow?: number
+  nodeWidth?: number
 }
 
 interface SankeyFlow {
@@ -63,158 +63,117 @@ interface ExtraListState {
 }
 
 export default function SankeyChart({ data }: { data: SankeyData }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const chartRef = useRef<ChartJS | null>(null)
   const [extraList, setExtraList] = useState<ExtraListState | null>(null)
 
   const extra = data.extra || null
   const inDiagramCfg = extra?.config?.find(
     (c) => c.location === 'inDiagram',
   ) as ExtraConfig | undefined
+  const elements = inDiagramCfg?.elements
 
-  const findFlowAtPoint = useCallback(
-    (chart: ChartJS, e: MouseEvent): string | null => {
-      const meta = chart.getDatasetMeta(0)
-      if (!meta?.data) return null
+  const ref = useEChart(
+    () => {
       const datasets = data.datasets || []
-      const dataset = datasets[0]
-      if (!dataset?.data) return null
-      const rect = chart.canvas.getBoundingClientRect()
-      const x = e.clientX - rect.left
-      const y = e.clientY - rect.top
-      for (let i = 0; i < meta.data.length; i++) {
-        const el = meta.data[i] as unknown as {
-          x: number
-          x2: number
-          y: number
-          height: number
-        }
-        if (el && el.x != null && el.x2 != null) {
-          if (x >= el.x && x <= el.x2 && y >= el.y && y <= el.y + el.height) {
-            const item = dataset.data[i]
-            if (item) return `${item.from}→${item.to}`
-          }
-        }
+      if (datasets.length === 0) return null
+      const dataset = datasets[0]!
+      const colors = dataset.color || {}
+      const nodeLabels = dataset.labels || {}
+      const priority = dataset.priority || {}
+      const column = dataset.column || {}
+      const flows = applyMinFlow(dataset.data || [], dataset.minFlow ?? DEFAULT_MIN_FLOW_PERCENT)
+
+      const order: string[] = []
+      const sources = new Set<string>()
+      for (const f of flows) {
+        sources.add(f.from)
+        if (!order.includes(f.from)) order.push(f.from)
+        if (!order.includes(f.to)) order.push(f.to)
       }
-      return null
-    },
-    [data.datasets],
-  )
+      const rank = (key: string) => priority[key] ?? Number.MAX_SAFE_INTEGER
+      // With layoutIterations: 0 ECharts keeps the given node order per column.
+      const keys = [...order].sort((a, b) => rank(a) - rank(b) || order.indexOf(a) - order.indexOf(b))
+      const hasColumns = keys.every((k) => column[k] != null)
 
-  useEffect(() => {
-    if (!canvasRef.current) return
-    if (chartRef.current) chartRef.current.destroy()
+      const nodes = keys.map((key, i) => ({
+        name: key,
+        depth: hasColumns ? column[key] : undefined,
+        itemStyle: { color: colors[key] || (sources.has(key) ? '#3498db' : '#2ecc71') || PALETTE[i % PALETTE.length] },
+        label: { position: sources.has(key) ? 'right' : 'left' },
+      }))
+      const lineColor = dataset.colorMode === 'from' ? 'source' : dataset.colorMode === 'to' ? 'target' : 'gradient'
 
-    const ctx = canvasRef.current.getContext('2d')
-    if (!ctx) return
-
-    const datasets = data.datasets || []
-    if (datasets.length === 0) return
-
-    const dataset = datasets[0]!
-
-    chartRef.current = new ChartJS(ctx, {
-      type: 'sankey' as never,
-      data: {
-        datasets: [
-          {
-            label: dataset.label || 'Flow',
-            data: applyMinFlow(dataset.data || [], dataset.minFlow ?? DEFAULT_MIN_FLOW_PERCENT),
-            colorFrom: (c: {
-              dataset: { data: Array<{ from: string }> }
-              dataIndex: number
-            }) => {
-              const colors = dataset.color || {}
-              const from = c.dataset.data[c.dataIndex]?.from
-              return (from && colors[from]) || '#3498db'
-            },
-            colorTo: (c: {
-              dataset: { data: Array<{ to: string }> }
-              dataIndex: number
-            }) => {
-              const colors = dataset.color || {}
-              const to = c.dataset.data[c.dataIndex]?.to
-              return (to && colors[to]) || '#2ecc71'
-            },
-            colorMode: dataset.colorMode || 'gradient',
-            labels: dataset.labels || {},
-            priority: dataset.priority || {},
-            column: dataset.column || {},
-            size: dataset.size || 'max',
-          },
-        ] as never[],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        // Node labels are vertically centered on their node; keep labels of
-        // thin nodes at the top or bottom edge from being clipped.
-        layout: { padding: { top: 10, bottom: 10 } },
-        plugins: {
-          datalabels: { display: false },
-          tooltip: {
-            callbacks: {
-              label: function (context: {
-                dataset: {
-                  data: SankeyFlow[]
-                  labels?: Record<string, string>
-                }
-                dataIndex: number
-              }) {
-                const item = context.dataset.data[context.dataIndex]!
-                const labels = context.dataset.labels || {}
-                const from = labels[item.from] || item.from
-                const to = labels[item.to] || item.to
-                const flow = item.realFlow ?? item.flow
-                const count =
-                  item.count != null
-                    ? `${item.count} PRs (${flow}%)`
-                    : `${flow}%`
-                return `${from} → ${to}: ${count}`
-              },
-            },
+      return {
+        textStyle: { fontFamily: 'inherit' },
+        tooltip: {
+          ...TOOLTIP_STYLE,
+          trigger: 'item',
+          formatter: (p: { dataType?: string; data: SankeyFlow & { source: string; target: string }; name: string }) => {
+            if (p.dataType !== 'edge') return escapeHtml(nodeLabels[p.name] || p.name)
+            const item = p.data
+            const from = nodeLabels[item.from] || item.from
+            const to = nodeLabels[item.to] || item.to
+            const flow = item.realFlow ?? item.flow
+            const count = item.count != null ? `${item.count} PRs (${flow}%)` : `${flow}%`
+            return escapeHtml(`${from} → ${to}: ${count}`)
           },
         },
-      } as never,
-    })
-
-    const canvas = canvasRef.current
-    const handleClick = (e: MouseEvent) => {
-      if (!inDiagramCfg?.elements || !chartRef.current) return
-      e.stopPropagation()
-      const flowKey = findFlowAtPoint(chartRef.current, e)
-      if (flowKey && inDiagramCfg.elements[flowKey]) {
-        setExtraList({
-          title: flowKey,
-          items: inDiagramCfg.elements[flowKey]!,
-        })
+        series: [
+          {
+            type: 'sankey',
+            name: dataset.label || 'Flow',
+            left: 10,
+            right: 10,
+            // Keep labels of thin nodes at the top or bottom edge from being clipped.
+            top: 10,
+            bottom: 10,
+            nodeWidth: dataset.nodeWidth ?? 10,
+            nodeGap: 10,
+            layoutIterations: 0,
+            draggable: false,
+            cursor: elements ? 'pointer' : 'default',
+            emphasis: { focus: 'none', lineStyle: { opacity: 0.8 } },
+            label: {
+              color: '#151515',
+              fontSize: 12,
+              formatter: (p: { name: string }) => nodeLabels[p.name] || p.name,
+            },
+            lineStyle: { color: lineColor, opacity: 0.5, curveness: 0.5 },
+            data: nodes,
+            links: flows.map((f) => ({ ...f, source: f.from, target: f.to, value: f.flow })),
+          },
+        ],
       }
-    }
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!inDiagramCfg?.elements || !chartRef.current) return
-      const flowKey = findFlowAtPoint(chartRef.current, e)
-      canvas.style.cursor =
-        flowKey && inDiagramCfg.elements[flowKey] ? 'pointer' : ''
-    }
-
-    if (inDiagramCfg?.elements) {
-      canvas.addEventListener('click', handleClick)
-      canvas.addEventListener('mousemove', handleMouseMove)
-    }
-
-    return () => {
-      canvas.removeEventListener('click', handleClick)
-      canvas.removeEventListener('mousemove', handleMouseMove)
-      chartRef.current?.destroy()
-      chartRef.current = null
-    }
-  }, [data, inDiagramCfg, findFlowAtPoint])
+    },
+    (chart: EChartsType) => {
+      if (!elements) return
+      const keyOf = (p: { dataType?: string; data?: unknown }) => {
+        if (p.dataType !== 'edge') return null
+        const item = p.data as SankeyFlow
+        return `${item.from}→${item.to}`
+      }
+      const onClick = (p: { dataType?: string; data?: unknown; event?: { event?: Event } }) => {
+        const flowKey = keyOf(p)
+        p.event?.event?.stopPropagation()
+        if (flowKey && elements[flowKey]) setExtraList({ title: flowKey, items: elements[flowKey]! })
+      }
+      const onOver = (p: { dataType?: string; data?: unknown; event?: { target?: unknown } }) => {
+        const flowKey = keyOf(p)
+        const target = p.event?.target as { cursor?: string } | undefined
+        if (target) target.cursor = flowKey && elements[flowKey] ? 'pointer' : 'default'
+      }
+      chart.on('click', onClick)
+      chart.on('mouseover', onOver)
+      return () => {
+        chart.off('click', onClick)
+        chart.off('mouseover', onOver)
+      }
+    },
+    [data, elements],
+  )
 
   return (
     <>
-      <div className="sankey-diagram">
-        <canvas ref={canvasRef} />
-      </div>
+      <div className="sankey-diagram" ref={ref} />
       {extraList && (
         <Portal>
         <div className="lightbox-overlay" onClick={() => setExtraList(null)}>

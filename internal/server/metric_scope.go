@@ -28,6 +28,10 @@ type metricQuery struct {
 	Projects    projectList `json:"projects"`
 	JiraProject string      `json:"jiraproject"`
 	JiraSnake   string      `json:"jira_project"`
+	Systems     string      `json:"systems"`
+	Org         string      `json:"org"`
+	Station     string      `json:"station"`
+	TeamID      string      `json:"team_id"`
 }
 
 type repoRef struct {
@@ -117,7 +121,7 @@ func decodeProject(item json.RawMessage) (projectRef, error) {
 }
 
 var (
-	metricScopeKeys  = []string{"owner", "name", "projects", "jiraproject", "jira_project"}
+	metricScopeKeys  = []string{"owner", "name", "projects", "jiraproject", "jira_project", "systems", "org", "station", "team_id"}
 	projectScopeKeys = []string{"id", "projectname", "project_name", "jiraproject", "jira_project"}
 )
 
@@ -422,7 +426,7 @@ func repoKey(owner, name string) string {
 	return strings.ToLower(strings.TrimSpace(owner)) + "/" + strings.ToLower(strings.TrimSpace(name))
 }
 
-func authorizeMetricRaw(ctx context.Context, az *Authorizer, ident Identity, body []byte, values url.Values) error {
+func authorizeMetricRaw(ctx context.Context, az *Authorizer, ident Identity, body []byte, values url.Values, workflowName string) error {
 	if !ident.Known() {
 		return errUnauthenticated
 	}
@@ -436,10 +440,22 @@ func authorizeMetricRaw(ctx context.Context, az *Authorizer, ident Identity, bod
 	if err != nil {
 		return err
 	}
-	return authorizeParsed(ctx, az, ident, parseMetricValues(query, values))
+	if stations, ok := values["station"]; ok {
+		if len(stations) != 1 || (query.Station != "" && query.Station != stations[0]) {
+			return errMetricBody
+		}
+		query.Station = stations[0]
+	}
+	if teams, ok := values["team_id"]; ok {
+		if len(teams) != 1 || (query.TeamID != "" && query.TeamID != teams[0]) {
+			return errMetricBody
+		}
+		query.TeamID = teams[0]
+	}
+	return authorizeParsed(ctx, az, ident, parseMetricValues(query, values), workflowName)
 }
 
-func authorizeMetricInput(ctx context.Context, az *Authorizer, ident Identity, input map[string]any) error {
+func authorizeMetricInput(ctx context.Context, az *Authorizer, ident Identity, input map[string]any, workflowName string) error {
 	if !ident.Known() {
 		return errUnauthenticated
 	}
@@ -457,10 +473,10 @@ func authorizeMetricInput(ctx context.Context, az *Authorizer, ident Identity, i
 	if err != nil {
 		return err
 	}
-	return authorizeParsed(ctx, az, ident, query)
+	return authorizeParsed(ctx, az, ident, query, workflowName)
 }
 
-func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query metricQuery) error {
+func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query metricQuery, workflowName string) error {
 	if az == nil {
 		return errMetricDenied
 	}
@@ -475,6 +491,34 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 	if grant.Bypass || grant.Operator {
 		return nil
 	}
+	switch workflowName {
+	case "aisdlcstationcostsoverview", "aisdlcstationcostsbymodel", "aisdlcstationcostsruns", "aisdlcstationcostsovertime":
+		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
+			return errMetricDenied
+		}
+		switch query.Station {
+		case "all", "rfe", "epic", "strategy":
+		default:
+			return errMetricDenied
+		}
+		allowed, err := az.allowsStationUsageWorkflow(ctx, query.TeamID, workflowName)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errMetricDenied
+		}
+		return nil
+	}
+	if query.hasSystemFullsendScope() {
+		allowed, err := az.allowsSystemFullsendWorkflow(ctx, workflowName)
+		if err != nil {
+			return err
+		}
+		if allowed {
+			return nil
+		}
+	}
 	repos, err := query.repos()
 	if err != nil {
 		return err
@@ -487,6 +531,10 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		return errMetricDenied
 	}
 	return nil
+}
+
+func (q metricQuery) hasSystemFullsendScope() bool {
+	return strings.TrimSpace(q.Systems) != "" && strings.TrimSpace(q.Org) != ""
 }
 
 func writeMetricError(w http.ResponseWriter, err error) {

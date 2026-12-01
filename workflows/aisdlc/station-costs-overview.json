@@ -1,0 +1,28 @@
+{
+  "format_version": 1,
+  "workflow": {
+    "name": "aisdlcstationcostsoverview",
+    "description": "Reported AI cost and median cost per collected station run.",
+    "input_script": "var station = String(input.station || 'all');\nif (station !== 'all' && station !== 'rfe' && station !== 'epic' && station !== 'strategy') throw new Error('Unsupported station');\nfunction bound(v) { if (v === undefined || v === null || v === '') return 0; var n = Number(v); if (!isFinite(n) || n < 0 || Math.floor(n) !== n) throw new Error('Invalid time range'); return n; }\nvar from = bound(input.from), to = bound(input.to);\nif (from && to && from > to) throw new Error('Invalid time range');\n({station: station, from: from, to: to})",
+    "output_script": "function formatCost(v) {\n  if (v == null) return 'Not recorded';\n  var match = String(v).match(/^(-?)(\\d+)(?:\\.(\\d*))?(?:e([+-]?\\d+))?$/i);\n  if (!match) return 'Not recorded';\n  var digits = match[2] + (match[3] || ''), decimal = match[2].length + Number(match[4] || 0);\n  if (decimal <= 0) { digits = '0'.repeat(1 - decimal) + digits; decimal = 1; }\n  if (digits.length < decimal + 2) digits += '0'.repeat(decimal + 2 - digits.length);\n  return '$' + match[1] + digits.slice(0, decimal) + '.' + digits.slice(decimal, decimal + 2);\n}\nvar rows = results.usage || [];\nif (!rows.length || Number(rows[0].summaries || 0) === 0) {\n  ({type: 'info', label: 'Usage overview', data: {message: 'No data available'}});\n} else {\n  var r = rows[0];\n  var summaries = Number(r.summaries);\n  var costs = Number(r.runs_with_cost);\n  var cost = formatCost(r.reported_cost);\n  var medianRow = (results.median || [])[0];\n  var median = formatCost(medianRow && medianRow.median_cost);\n  var missing = summaries - costs;\n  var coverage = costs === 0 ? 'No cost reported for these runs.' : missing === 0 ? '' : missing + ' of ' + summaries + (missing === 1 ? ' runs has no reported cost.' : ' runs have no reported cost.');\n  var withoutDate = summaries - Number(r.runs_with_date == null ? summaries : r.runs_with_date);\n  if ((input.from || input.to) && withoutDate > 0) {\n    coverage += (coverage ? ' ' : '') + (withoutDate === 1 ? 'Includes 1 run with no recorded date.' : 'Includes ' + withoutDate + ' runs with no recorded date.');\n  }\n  ({type: 'stats', label: 'Usage overview', description: 'Total reported AI cost and the median cost per run. Missing costs are excluded.', data: {metrics: [\n    {label: 'Total reported cost', value: cost, explain: coverage},\n    {label: 'Median cost per run', value: median}\n  ]}});\n}",
+    "test_input": "{\"station\":\"all\"}",
+    "queries": [
+      {
+        "stage": 0,
+        "sort_order": 0,
+        "label": "usage",
+        "sql_text": "SELECT COUNT(*) AS summaries, COUNT(r.cost_usd) AS runs_with_cost, SUM(r.cost_usd) AS reported_cost, COUNT(r.started_at) AS runs_with_date, COUNT(r.output_tokens) AS runs_with_output, SUM(r.output_tokens) AS output_tokens\nFROM _tool_aisdlc_usage_runs u\nJOIN _tool_aisdlc_usage_reports r ON r.connection_id = u.connection_id AND r.id = u.report_id\nWHERE u.conflicted = false\n  AND r.tenant_id = 'redhat'\n  AND ((r.source_id = 'rfe-autofixer-results' AND r.project_path = 'redhat/rhel-ai/agentic-ci/rfe-autofixer-results' AND r.station_id = 'rfe-autofixer' AND :station IN ('all', 'rfe'))\n    OR (r.source_id = 'epic-decomposer-results' AND r.project_path = 'redhat/rhel-ai/agentic-ci/epic-decomposer-results' AND r.station_id = 'epic-decomposer' AND :station IN ('all', 'epic'))\n    OR (r.source_id = 'strat-pipeline-data' AND r.project_path = 'redhat/rhel-ai/agentic-ci/strat-pipeline-data' AND r.station_id = 'strategy-creator' AND :station IN ('all', 'strategy')))\n  AND (:from = 0 OR r.started_at IS NULL OR r.started_at >= TIMESTAMPADD(SECOND, :from, '1970-01-01 00:00:00'))\n  AND (:to = 0 OR r.started_at IS NULL OR r.started_at < TIMESTAMPADD(SECOND, :to + 86400, '1970-01-01 00:00:00'))"
+      },
+      {
+        "stage": 0,
+        "sort_order": 1,
+        "label": "median",
+        "sql_text": "SELECT AVG(ranked.cost_usd) AS median_cost\nFROM (\n  SELECT r.cost_usd,\n         ROW_NUMBER() OVER (ORDER BY r.cost_usd) AS row_num,\n         COUNT(*) OVER () AS cost_count\n  FROM _tool_aisdlc_usage_runs u\n  JOIN _tool_aisdlc_usage_reports r ON r.connection_id = u.connection_id AND r.id = u.report_id\n  WHERE u.conflicted = false\n      AND r.tenant_id = 'redhat'\n    AND ((r.source_id = 'rfe-autofixer-results' AND r.project_path = 'redhat/rhel-ai/agentic-ci/rfe-autofixer-results' AND r.station_id = 'rfe-autofixer' AND :station IN ('all', 'rfe'))\n    OR (r.source_id = 'epic-decomposer-results' AND r.project_path = 'redhat/rhel-ai/agentic-ci/epic-decomposer-results' AND r.station_id = 'epic-decomposer' AND :station IN ('all', 'epic'))\n    OR (r.source_id = 'strat-pipeline-data' AND r.project_path = 'redhat/rhel-ai/agentic-ci/strat-pipeline-data' AND r.station_id = 'strategy-creator' AND :station IN ('all', 'strategy')))\n  AND (:from = 0 OR r.started_at IS NULL OR r.started_at >= TIMESTAMPADD(SECOND, :from, '1970-01-01 00:00:00'))\n  AND (:to = 0 OR r.started_at IS NULL OR r.started_at < TIMESTAMPADD(SECOND, :to + 86400, '1970-01-01 00:00:00'))\n    AND r.cost_usd IS NOT NULL\n) ranked\nWHERE ranked.row_num IN (FLOOR((ranked.cost_count + 1) / 2), FLOOR((ranked.cost_count + 2) / 2))"
+      }
+    ],
+    "tests": []
+  },
+  "stored_procedures": [],
+  "json_schemas": [],
+  "versions": []
+}

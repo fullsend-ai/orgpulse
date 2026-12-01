@@ -134,6 +134,8 @@ func filterIDs(ids []string, allow func(string) bool) []string {
 
 func canReadOwner(grant authz.Grant, ownerType, ownerID string) bool {
 	switch ownerType {
+	case "system":
+		return true
 	case "org":
 		return grant.CanAggregateOrg(ownerID)
 	case "product":

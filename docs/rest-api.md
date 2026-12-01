@@ -481,6 +481,38 @@ POST /api/v1/dashboards
 
 Required fields: `owner_type`, `owner_id`, `dashboard_id`, `type`, `title`. All other fields are optional. A diagram's `params`, when present, must be a JSON object; anything else returns `400`.
 
+#### External dashboards
+
+An `external` dashboard displays an external HTML dashboard in a full-frame iframe and has no diagrams. Its `config.url` is required and must be an absolute HTTP or HTTPS URL. Supplying diagrams returns `400`.
+
+```json
+{
+  "owner_type": "product",
+  "owner_id": "product-1",
+  "dashboard_id": "delivery-overview",
+  "type": "external",
+  "title": "Delivery Overview",
+  "config": {
+    "url": "https://dashboard.example.com/overview"
+  }
+}
+```
+
+#### Dashboard dividers
+
+Use a diagram with `type: "divider"` to separate groups of metrics. Dividers span
+the full dashboard grid, so the next diagram always starts on the row below. A
+divider has no endpoint and requires `text`; `description` is optional.
+
+```json
+{
+  "position": 3,
+  "type": "divider",
+  "text": "Delivery health",
+  "description": "Throughput, quality, and autonomy metrics"
+}
+```
+
 Response `201`: returns the created dashboard with `auto_id`.
 
 ### Get dashboard
@@ -523,7 +555,42 @@ The dashboard frontend POSTs a standardized body to each diagram's `endpoint`: `
    `aisdlc` dashboards also don't use the team's repos: they send no `owner`/`name` and show no repository filter (`omitRepos` in the same definition).
 
    If an entry has no value, the dashboard shows a warning naming the missing keys. The diagrams still load, without that parameter, and the workflows fall back to their own defaults. Dashboards of other types don't load team config for this.
-2. **Diagram parameters.** A diagram's optional `params` object is added to that diagram's request only. For example, `{"view": "criteria"}` selects a view of a multi-view workflow. If a diagram parameter has the same name as a dashboard-type parameter, the diagram parameter wins.
+2. **Dashboard request parameters.** A dashboard definition's optional `config.params` object is added to every diagram request. For example, `{"params": {"include_archived": false}}` sends `include_archived: false` to each metric endpoint. Standard request fields, such as the product ID of a `product-dashboard` or the organization ID of an `org-dashboard`, cannot be overridden.
+3. **Diagram parameters.** A diagram's optional `params` object is added to that diagram's request only. For example, `{"view": "criteria"}` selects a view of a multi-view workflow. If a diagram parameter has the same name as a dashboard request or dashboard-type parameter, the diagram parameter wins.
+
+#### Product and organization dashboard dropdowns
+
+`product-dashboard` and `org-dashboard` dashboards can define top-of-dashboard
+dropdown controls in `config.dropdowns`. Each selection is included in the POST
+body sent to every diagram endpoint. The option `key` is sent as the parameter
+named by `reference`; `value` is the text shown to the user. Dropdowns are
+independent. The option whose key is `all` is selected initially, or the first
+option when there is no `all` option.
+
+```json
+{
+  "type": "product-dashboard",
+  "config": {
+    "dropdowns": [
+      {
+        "label": "Release",
+        "reference": "release",
+        "options": [
+          {"key": "all", "value": "All releases"},
+          {"key": "rhel-10", "value": "RHEL 10"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+With the default selection, every metric request for a `product-dashboard`
+includes `{"productid": "<dashboard owner ID>", "release": "all"}`. An
+`org-dashboard` sends `{"orgid": "<dashboard owner ID>", "release": "all"}`
+instead. References must be non-empty strings and should be unique. Do not use
+`productid` or `orgid` as a reference: the dashboard always sends its owning
+entity ID for that field.
 
 ---
 
@@ -1329,7 +1396,7 @@ Renders a Chart.js-compatible JSON payload as a PNG image. Returns `image/png` w
 
 ## Workflows
 
-Workflow CRUD, versioning, test execution, and live endpoints are documented in [workflows.md](workflows.md). The workflow API includes ~20 endpoints under `/api/v1/workflows/` (all require auth) plus the live execution endpoints at `GET/POST /workflows/staging/{name}` (local) and `GET/POST /workflows/production/{name}` (proxied to the workflow execution service). Live execution requires the same authentication as the rest of the API. A non-admin caller must name repositories or work-item projects that belong to a granted team; a body with neither is rejected.
+Workflow CRUD, versioning, test execution, and live endpoints are documented in [workflows.md](workflows.md). The workflow API includes ~20 endpoints under `/api/v1/workflows/` (all require auth) plus the live execution endpoints at `GET/POST /workflows/staging/{name}` (local) and `GET/POST /workflows/production/{name}` (proxied to the workflow execution service). Workflows can set `settings.pullJSONURL` to pull an external JSON document into the output transform alongside or instead of SQL (see [Settings](workflows.md#settings)). Live execution requires the same authentication as the rest of the API. A non-admin caller must name repositories or work-item projects that belong to a granted team; a body with neither is rejected.
 
 ## DevLake Integration
 

@@ -29,12 +29,24 @@ func TestValidateDiagramParams(t *testing.T) {
 	}
 }
 
+func TestValidateDiagramParams_Divider(t *testing.T) {
+	if msg := validateDiagramParams([]database.DiagramRow{{Position: 3, Type: "divider", Text: "Delivery health"}}); msg != "" {
+		t.Fatalf("valid divider: %s", msg)
+	}
+	if msg := validateDiagramParams([]database.DiagramRow{{Position: 3, Type: "divider"}}); msg == "" {
+		t.Fatal("divider without text was accepted")
+	}
+}
+
 func TestDashboardTemplates_AIAnalyticsEnabled(t *testing.T) {
 	var templates []database.DashboardRow
 	if err := json.Unmarshal([]byte(schemas.DashboardTemplatesJSON), &templates); err != nil {
 		t.Fatalf("parse templates: %v", err)
 	}
 	for _, tmpl := range templates {
+		if tmpl.OwnerType == "system" {
+			continue
+		}
 		for _, d := range tmpl.Diagrams {
 			if !d.AIAnalytics {
 				t.Errorf("template %s diagram %d (%s): ai_analytics should be true", tmpl.DashboardID, d.Position, d.Endpoint)

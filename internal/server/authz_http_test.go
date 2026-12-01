@@ -78,6 +78,14 @@ func TestTenantGrantReads(t *testing.T) {
 	if status != http.StatusUnauthorized {
 		t.Fatalf("anonymous orgs: status=%d body=%s", status, body)
 	}
+	status, body = doAs(handler, "cara", "GET", "/api/v1/workflows/export", "")
+	if status != http.StatusForbidden {
+		t.Fatalf("non-admin workflow backup: status=%d body=%s", status, body)
+	}
+	status, body = doAs(handler, "root", "GET", "/api/v1/workflows/export", "")
+	if status != http.StatusOK {
+		t.Fatalf("admin workflow backup: status=%d body=%s", status, body)
+	}
 
 	status, body = doAs(handler, "cara", "GET", "/api/teams", "")
 	if status != http.StatusOK || !strings.Contains(body, `"t1"`) || strings.Contains(body, `"t2"`) {
@@ -130,17 +138,81 @@ func TestTenantGrantWorkflow(t *testing.T) {
 	if status != http.StatusForbidden || *calls != 0 {
 		t.Fatalf("empty metric: status=%d calls=%d body=%s", status, *calls, body)
 	}
-	status, body = doAs(handler, "cara", "POST", "/workflows/production/cycle", `{"owner":"acme","name":"widget"}`)
+	status, body = doAs(handler, "cara", "POST", "/workflows/production/fullsendoverview", `{"systems":"all","org":"all"}`)
 	if status != http.StatusOK || *calls != 1 {
+		t.Fatalf("system fullsend metric: status=%d calls=%d body=%s", status, *calls, body)
+	}
+	status, body = doAs(handler, "visitor", "POST", "/workflows/production/fullsendoverview", `{"systems":"all","org":"all"}`)
+	if status != http.StatusOK || *calls != 2 {
+		t.Fatalf("unscoped visitor system metric: status=%d calls=%d body=%s", status, *calls, body)
+	}
+	status, body = doAs(handler, "cara", "POST", "/workflows/production/cycle", `{"systems":"all","org":"all"}`)
+	if status != http.StatusForbidden || *calls != 2 {
+		t.Fatalf("unconfigured system metric: status=%d calls=%d body=%s", status, *calls, body)
+	}
+	status, body = doAs(handler, "cara", "POST", "/workflows/production/fullsendoverview", `{"systems":"all"}`)
+	if status != http.StatusForbidden || *calls != 2 {
+		t.Fatalf("incomplete system scope: status=%d calls=%d body=%s", status, *calls, body)
+	}
+	status, body = doAs(handler, "cara", "POST", "/workflows/production/cycle", `{"owner":"acme","name":"widget"}`)
+	if status != http.StatusOK || *calls != 3 {
 		t.Fatalf("granted repo: status=%d calls=%d body=%s", status, *calls, body)
 	}
 	status, body = doAs(handler, "root", "POST", "/workflows/production/cycle", `{}`)
-	if status != http.StatusOK || *calls != 2 {
+	if status != http.StatusOK || *calls != 4 {
 		t.Fatalf("admin metric: status=%d calls=%d body=%s", status, *calls, body)
 	}
 	status, body = doAs(handler, "op", "POST", "/workflows/production/cycle", `{}`)
-	if status != http.StatusOK || *calls != 3 {
+	if status != http.StatusOK || *calls != 5 {
 		t.Fatalf("operator metric: status=%d calls=%d body=%s", status, *calls, body)
+	}
+}
+
+func TestTeamStationUsageWorkflowAccess(t *testing.T) {
+	handler, calls := newTenantServer(t)
+	for _, station := range []string{"all", "rfe", "epic", "strategy"} {
+		status, body := doAs(handler, "fiona", "POST", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","station":"`+station+`"}`)
+		if status != http.StatusOK {
+			t.Fatalf("station %q: status=%d body=%s", station, status, body)
+		}
+	}
+	if *calls != 4 {
+		t.Fatalf("allowed calls: got %d, want 4", *calls)
+	}
+	status, body := doAs(handler, "fiona", "POST", "/workflows/production/aisdlcstationcostsovertime", `{"team_id":"fullsend-ai","station":"all"}`)
+	if status != http.StatusOK || *calls != 5 {
+		t.Fatalf("shared cost trend: status=%d calls=%d body=%s", status, *calls, body)
+	}
+	for _, tc := range []struct {
+		user, path, body string
+		want             int
+	}{
+		{"", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","station":"all"}`, http.StatusUnauthorized},
+		{"visitor", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","station":"all"}`, http.StatusForbidden},
+		{"cara", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","station":"all"}`, http.StatusForbidden},
+		{"bob", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"t2","station":"all"}`, http.StatusForbidden},
+		{"cara", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"t1","team_id":"fullsend-ai","station":"all"}`, http.StatusBadRequest},
+		{"cara", "/workflows/production/aisdlcstationcostsoverview?team_id=fullsend-ai", `{"team_id":"t1","station":"all"}`, http.StatusBadRequest},
+		{"cara", "/workflows/production/aisdlcstationcostsoverview", `{"station":"all","owner":"acme","name":"widget"}`, http.StatusForbidden},
+		{"fiona", "/workflows/production/aisdlcstationcostsoverview", `{}`, http.StatusForbidden},
+		{"fiona", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","station":"other"}`, http.StatusForbidden},
+		{"fiona", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","Station":"all"}`, http.StatusBadRequest},
+		{"fiona", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"fullsend-ai","station":"rfe","station":"all"}`, http.StatusBadRequest},
+		{"fiona", "/workflows/production/aisdlcstationcostsruns", `{"team_id":"fullsend-ai","station":"all"}`, http.StatusForbidden},
+		{"visitor", "/workflows/production/cycle", `{"team_id":"fullsend-ai","station":"all"}`, http.StatusForbidden},
+		{"fiona", "/workflows/production/aisdlcstationcostsoverview?station=epic", `{"team_id":"fullsend-ai","station":"rfe"}`, http.StatusBadRequest},
+	} {
+		status, body := doAs(handler, tc.user, "POST", tc.path, tc.body)
+		if status != tc.want {
+			t.Errorf("%s %s: status=%d want=%d body=%s", tc.user, tc.path, status, tc.want, body)
+		}
+	}
+	if *calls != 5 {
+		t.Fatalf("denied requests reached upstream: calls=%d", *calls)
+	}
+	status, body = doAs(handler, "cara", "POST", "/workflows/production/aisdlcstationcostsoverview", `{"team_id":"t1","station":"all"}`)
+	if status != http.StatusOK || *calls != 6 {
+		t.Fatalf("another enabled team: status=%d calls=%d body=%s", status, *calls, body)
 	}
 }
 
@@ -188,9 +260,10 @@ func newTenantServer(t *testing.T) (http.Handler, *int) {
 	must(t, store.CreateProduct(ctx, database.ProductRow{ID: "p2", Name: "Product Two", AuthGroup: "p2-group"}))
 	must(t, store.CreateTeam(ctx, database.TeamRow{ID: "t1", Name: "Team One", AuthGroup: "t1-group"}))
 	must(t, store.CreateTeam(ctx, database.TeamRow{ID: "t2", Name: "Team Two", AuthGroup: "t2-group"}))
+	must(t, store.CreateTeam(ctx, database.TeamRow{ID: "fullsend-ai", Name: "Fullsend AI", AuthGroup: "fullsend-group"}))
 	must(t, store.ReplaceOrgProductLinks(ctx, "rhai", []database.RelEntry{{ID: "p1"}}))
 	must(t, store.ReplaceOrgProductLinks(ctx, "central", []database.RelEntry{{ID: "p2"}}))
-	must(t, store.ReplaceProductTeamLinks(ctx, "p1", []database.RelEntry{{ID: "t1"}, {ID: "t2"}}))
+	must(t, store.ReplaceProductTeamLinks(ctx, "p1", []database.RelEntry{{ID: "t1"}, {ID: "t2"}, {ID: "fullsend-ai"}}))
 	must(t, store.CreateSource(ctx, "t1", database.SourceRow{
 		ID: "git", Type: "gitrepos",
 		Repos: []database.RepoRow{{ID: "widget", Owner: "acme", Name: "widget"}},
@@ -199,6 +272,24 @@ func newTenantServer(t *testing.T) (http.Handler, *int) {
 		ID: "git", Type: "gitrepos",
 		Repos: []database.RepoRow{{ID: "other", Owner: "acme", Name: "other"}},
 	}))
+	if _, err := store.CreateDashboard(ctx, database.DashboardRow{
+		OwnerType: "system", OwnerID: database.SystemDashboardOwnerID,
+		DashboardID: "system-fullsend", Type: "system-fullsend", Title: "Fullsend",
+		Diagrams: []database.DiagramRow{{Position: 1, Type: "json", Endpoint: "/workflows/production/fullsendoverview"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateDashboard(ctx, database.DashboardRow{
+		OwnerType: "team", OwnerID: "fullsend-ai",
+		DashboardID: "aisdlc-station-costs", Type: "station-usage", Title: "AISDLC Station Costs",
+		Diagrams: []database.DiagramRow{{Position: 1, Type: "json", Endpoint: "/workflows/production/aisdlcstationcostsoverview"}, {Position: 2, Type: "json", Endpoint: "/workflows/production/aisdlcstationcostsovertime"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.CreateDashboard(ctx, database.DashboardRow{OwnerType: "team", OwnerID: "t1", DashboardID: "aisdlc-station-costs", Type: "station-usage", Title: "AISDLC Station Costs", Diagrams: []database.DiagramRow{{Position: 1, Type: "json", Endpoint: "/workflows/production/aisdlcstationcostsoverview"}}}); err != nil {
+		t.Fatal(err)
+	}
 
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -213,6 +304,7 @@ func newTenantServer(t *testing.T) (http.Handler, *int) {
 		OperatorGroups: []string{"ops-group"},
 		Membership: authz.MapDirectory{
 			"cara":  {"t1-group"},
+			"fiona": {"fullsend-group"},
 			"bob":   {"p1-group"},
 			"alice": {"rhai-org"},
 			"op":    {"ops-group"},

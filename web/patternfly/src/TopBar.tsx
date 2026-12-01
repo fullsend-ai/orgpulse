@@ -39,6 +39,8 @@ interface TopBarProps {
   onTimeRangeChange: (value: TimeRange) => void
   onCustomRangeApply: (from: string, to: string) => void
   timeRangeEnabled?: boolean
+  timeRangeVisible?: boolean
+  scopeEnabled?: boolean
 }
 
 export function TopBar({
@@ -59,6 +61,8 @@ export function TopBar({
   onTimeRangeChange,
   onCustomRangeApply,
   timeRangeEnabled = true,
+  timeRangeVisible = true,
+  scopeEnabled = true,
 }: TopBarProps) {
   const [panelOpen, setPanelOpen] = useState(false)
   const [localFrom, setLocalFrom] = useState(customFrom)
@@ -104,7 +108,7 @@ export function TopBar({
         {subtitle && <span className="top-bar__subtitle">{subtitle}</span>}
       </div>
       <div className="top-bar__filters">
-        <FormGroup label="Org" fieldId="org-select">
+        {scopeEnabled && <><FormGroup label="Org" fieldId="org-select">
           <FormSelect
             id="org-select"
             value={selectedOrg}
@@ -145,8 +149,8 @@ export function TopBar({
             ))}
           </FormSelect>
         </FormGroup>
-        <div className="top-bar__separator" />
-        <div className={`top-bar__time-range${!timeRangeEnabled ? ' top-bar__time-range--disabled' : ''}`} ref={panelRef}>
+        <div className="top-bar__separator" /></>}
+        {timeRangeVisible && <div className={`top-bar__time-range${!timeRangeEnabled ? ' top-bar__time-range--disabled' : ''}`} ref={panelRef}>
           <FormGroup label="Time Range" fieldId="time-range-select">
             <FormSelect
               id="time-range-select"
@@ -196,7 +200,7 @@ export function TopBar({
               </Button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   )

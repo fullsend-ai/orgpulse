@@ -2,7 +2,7 @@
   "name": "lfm-workflow-editor",
   "displayName": "LFM Workflow Editor",
   "description": "Edit, test, and run LFM data-transformation workflows (JS + SQL) directly in VS Code.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "lfm-dashboard",
   "license": "Apache-2.0",
   "icon": "media/icon.png",

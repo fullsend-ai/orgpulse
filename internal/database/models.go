@@ -152,9 +152,10 @@ type Dashboard struct {
 type Diagram struct {
 	Position         *int            `json:"position,omitempty"`
 	Type             string          `json:"type,omitempty"`
-	Endpoint         string          `json:"endpoint"`
+	Endpoint         string          `json:"endpoint,omitempty"`
 	Span             *int            `json:"span,omitempty"`
 	Title            string          `json:"title,omitempty"`
+	Text             string          `json:"text,omitempty"`
 	AIAnalytics      bool            `json:"aianalytics,omitempty"`
 	Description      string          `json:"description,omitempty"`
 	DocumentationURL string          `json:"documentation_url,omitempty"`

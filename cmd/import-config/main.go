@@ -231,6 +231,7 @@ func convertDashboard(d database.Dashboard, ownerType, ownerID string) database.
 			Endpoint:    dg.Endpoint,
 			Span:        dg.Span,
 			Title:       dg.Title,
+			Text:        dg.Text,
 			AIAnalytics: dg.AIAnalytics,
 			Description: dg.Description,
 			Params:      dg.Params,

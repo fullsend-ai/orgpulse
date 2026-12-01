@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import { adminApi, AuthError } from './api'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { adminApi, AuthError, getAdminKey } from './api'
 import { useAdmin } from './AdminContext'
 
 // Locks are held by the VS Code extension with a short TTL, so poll to keep lock status current.
@@ -23,6 +23,123 @@ interface WorkflowVersion {
   publish_note?: string
   production: boolean
   published_at?: string
+}
+
+interface WorkflowImportResponse {
+  workflow_id: number
+  workflow_name: string
+  warnings?: string[]
+}
+
+function bundleWorkflowName(bundle: unknown): string | undefined {
+  if (!bundle || typeof bundle !== 'object') return undefined
+  const workflow = (bundle as { workflow?: unknown }).workflow
+  if (!workflow || typeof workflow !== 'object') return undefined
+  const name = (workflow as { name?: unknown }).name
+  return typeof name === 'string' && name.trim() ? name : undefined
+}
+
+function WorkflowImportModal({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const { toast } = useAdmin()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [bundle, setBundle] = useState<unknown>(null)
+  const [fileName, setFileName] = useState('')
+  const [error, setError] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [result, setResult] = useState<WorkflowImportResponse | null>(null)
+
+  const chooseFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    setError('')
+    setResult(null)
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const parsed: unknown = JSON.parse(reader.result as string)
+        if (!bundleWorkflowName(parsed)) throw new Error('This file does not contain a workflow bundle')
+        setBundle(parsed)
+        setFileName(file.name)
+      } catch (e) {
+        setBundle(null)
+        setFileName('')
+        setError(e instanceof Error ? e.message : 'Failed to parse JSON')
+      }
+    }
+    reader.onerror = () => setError('Failed to read the selected file')
+    reader.readAsText(file)
+    event.target.value = ''
+  }
+
+  const importWorkflow = async () => {
+    if (!bundle) return
+    setImporting(true)
+    setError('')
+    try {
+      const imported = await adminApi<WorkflowImportResponse>('POST', '/api/v1/workflows/import', bundle)
+      setResult(imported)
+      onDone()
+      toast(`Workflow ${imported.workflow_name} imported`, 'success')
+    } catch (e) {
+      if (e instanceof AuthError) return
+      setError(e instanceof Error ? e.message : 'Failed to import workflow')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="adm-modal-title">Import Workflow from JSON</h3>
+      {result ? (
+        <>
+          <div className="adm-info-box">
+            Workflow <strong>{result.workflow_name}</strong> was imported successfully.
+          </div>
+          {result.warnings && result.warnings.length > 0 && (
+            <div className="adm-info-box adm-info-box--warning">
+              <strong>Import warnings:</strong>
+              <ul>
+                {result.warnings.map(warning => <li key={warning}>{warning}</li>)}
+              </ul>
+            </div>
+          )}
+          <div className="adm-modal-actions">
+            <button className="adm-btn adm-btn--primary" onClick={onClose}>Close</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="adm-modal-text">
+            Select an exported workflow bundle. Import creates a new workflow and includes its queries, tests,
+            referenced JSON schemas, and stored procedures.
+          </p>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={chooseFile}
+          />
+          <div className="adm-file-picker">
+            <button className="adm-btn adm-btn--primary" onClick={() => fileRef.current?.click()} disabled={importing}>
+              Choose JSON File
+            </button>
+            {fileName && <span>{fileName}</span>}
+          </div>
+          {bundle && <p className="adm-modal-text">Ready to import <strong>{bundleWorkflowName(bundle)}</strong>.</p>}
+          {error && <div className="adm-info-box adm-info-box--error">{error}</div>}
+          <div className="adm-modal-actions">
+            <button className="adm-btn adm-btn--ghost" onClick={onClose} disabled={importing}>Cancel</button>
+            <button className="adm-btn adm-btn--primary" onClick={() => void importWorkflow()} disabled={!bundle || importing}>
+              {importing ? 'Importing...' : 'Import Workflow'}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
 }
 
 function VersionBadge({ version, kind }: { version?: number; kind: 'staging' | 'prod' }) {
@@ -173,7 +290,7 @@ function VersionHistoryModal({
 }
 
 export default function WorkflowsPanel() {
-  const { toast, openModal, closeModal } = useAdmin()
+  const { toast, openModal, closeModal, confirm } = useAdmin()
   const [items, setItems] = useState<Workflow[]>([])
   const [search, setSearch] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -205,6 +322,103 @@ export default function WorkflowsPanel() {
     openModal(<VersionHistoryModal workflowId={wf.id} onChanged={() => void load()} onClose={closeModal} />)
   }
 
+  const showImport = () => {
+    openModal(<WorkflowImportModal onDone={() => void load()} onClose={closeModal} />)
+  }
+
+  const exportWorkflow = async (wf: Workflow) => {
+    try {
+      const headers: Record<string, string> = {}
+      const key = getAdminKey()
+      if (key) headers['X-API-Key'] = key
+      const response = await fetch(`/api/v1/workflows/${wf.id}/export`, { headers })
+      if (response.status === 401 || response.status === 403) throw new AuthError('auth')
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(body?.error || response.statusText)
+      }
+
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${wf.name}.json`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      toast(`Workflow ${wf.name} exported`, 'success')
+    } catch (e) {
+      if (e instanceof AuthError) return
+      toast(e instanceof Error ? e.message : 'Failed to export workflow', 'error')
+    }
+  }
+
+  const downloadBackup = async () => {
+    try {
+      const headers: Record<string, string> = {}
+      const key = getAdminKey()
+      if (key) headers['X-API-Key'] = key
+      const response = await fetch('/api/v1/workflows/export', { headers })
+      if (response.status === 401 || response.status === 403) throw new AuthError('auth')
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(body?.error || response.statusText)
+      }
+
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'workflows-backup.zip'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      toast('Workflow backup downloaded', 'success')
+    } catch (e) {
+      if (e instanceof AuthError) return
+      toast(e instanceof Error ? e.message : 'Failed to download workflow backup', 'error')
+    }
+  }
+
+  const archiveWorkflow = (wf: Workflow) => {
+    confirm(`Archive workflow "${wf.name}"? It will stop serving production requests.`, async () => {
+      try {
+        await adminApi('POST', `/api/v1/workflows/${wf.id}/archive`)
+        toast(`Workflow ${wf.name} archived`, 'success')
+        void load()
+      } catch (e) {
+        if (e instanceof AuthError) return
+        toast(e instanceof Error ? e.message : 'Failed to archive workflow', 'error')
+      }
+    })
+  }
+
+  const unarchiveWorkflow = (wf: Workflow) => {
+    confirm(`Unarchive workflow "${wf.name}"? You must set a production version before it can serve requests.`, async () => {
+      try {
+        await adminApi('POST', `/api/v1/workflows/${wf.id}/unarchive`)
+        toast(`Workflow ${wf.name} unarchived`, 'success')
+        void load()
+      } catch (e) {
+        if (e instanceof AuthError) return
+        toast(e instanceof Error ? e.message : 'Failed to unarchive workflow', 'error')
+      }
+    })
+  }
+
+  const deleteWorkflow = (wf: Workflow) => {
+    confirm(`Permanently delete archived workflow "${wf.name}"? This cannot be undone.`, async () => {
+      try {
+        await adminApi('DELETE', `/api/v1/workflows/${wf.id}`)
+        toast(`Workflow ${wf.name} deleted`, 'success')
+        void load()
+      } catch (e) {
+        if (e instanceof AuthError) return
+        toast(e instanceof Error ? e.message : 'Failed to delete workflow', 'error')
+      }
+    })
+  }
+
   return (
     <div>
       <div className="adm-toolbar">
@@ -220,11 +434,13 @@ export default function WorkflowsPanel() {
           <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} />
           Archived
         </label>
+        <button className="adm-btn adm-btn--ghost" onClick={showImport}>Import JSON</button>
+        <button className="adm-btn adm-btn--ghost" onClick={() => void downloadBackup()}>Download Backup</button>
         <button className="adm-btn adm-btn--ghost" onClick={() => void load()}>Refresh</button>
       </div>
       <div className="adm-info-box">
         Workflows are edited with the VS Code extension. Use the history to switch which published version
-        serves production.
+        serves production. Archive a workflow before permanently deleting it.
       </div>
       {filtered.length === 0 ? (
         <div className="adm-empty">
@@ -258,7 +474,16 @@ export default function WorkflowsPanel() {
                 <td><LockBadge locked={wf.locked} /></td>
                 <td>{wf.updated_at || '—'}</td>
                 <td className="adm-actions">
+                  <button className="adm-icon-btn" title="Export workflow JSON" aria-label={`Export ${wf.name}`} onClick={() => void exportWorkflow(wf)}>&#8681;</button>
                   <button className="adm-icon-btn" title="Version history" onClick={() => showHistory(wf)}>&#128337;</button>
+                  {wf.archived ? (
+                    <>
+                      <button className="adm-icon-btn" title="Unarchive workflow" aria-label={`Unarchive ${wf.name}`} onClick={() => unarchiveWorkflow(wf)}>&#8617;</button>
+                      <button className="adm-icon-btn danger" title="Delete workflow" aria-label={`Delete ${wf.name}`} onClick={() => deleteWorkflow(wf)}>&#128465;</button>
+                    </>
+                  ) : (
+                    <button className="adm-icon-btn" title="Archive workflow" aria-label={`Archive ${wf.name}`} onClick={() => archiveWorkflow(wf)}>&#128451;</button>
+                  )}
                 </td>
               </tr>
             ))}

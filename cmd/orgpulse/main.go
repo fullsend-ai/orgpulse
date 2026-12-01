@@ -63,6 +63,7 @@ func main() {
 		defer mysqlStore.Close()
 		store = mysqlStore
 		configStore = mysqlStore
+		mustEnsureSystemDashboards(ctx, mysqlStore, logger)
 
 		encrypted, err := mysqlStore.EnableSecretEncryptionFromEnv()
 		if err != nil {
@@ -110,7 +111,7 @@ func main() {
 	operatorGroups := server.ParseAdminUsers(os.Getenv("OPERATOR_ROVER_GROUPS"))
 	testGroups := server.ParseAdminUsers(os.Getenv("AUTH_TEST_GROUPS"))
 	authEmailDomains := server.ParseAdminUsers(os.Getenv("AUTH_EMAIL_DOMAINS"))
-	allowPrivateEndpoints := mustBool("DEVLAKE_ALLOW_PRIVATE_ENDPOINTS", false)
+	allowPrivateEndpoints := privateEndpointsAllowed(logger)
 	warnInsecureAuth(logger, devAdminOverride, authTestMode, adminUsers, authEmailDomains, os.Getenv("ROVER_GROUPS_CSV") != "")
 	var membership authz.Directory
 	if path := strings.TrimSpace(os.Getenv("ROVER_GROUPS_CSV")); path != "" {
@@ -177,7 +178,8 @@ func main() {
 				os.Exit(1)
 			}
 			defer devlakeDB.Close()
-			workflowExec = server.NewWorkflowExecutor(devlakeDB)
+			workflowExec = server.NewWorkflowExecutor(devlakeDB, mysqlStore)
+			workflowExec.AllowPrivatePullJSON(allowPrivateEndpoints)
 			logger.Info("DevLake database configured", "host", dlDBHost, "database", dlDBName) // #nosec G706
 		} else {
 			logger.Info("DevLake database not configured (DEVLAKE_DB_USER, DEVLAKE_DB_PASSWORD, DEVLAKE_DB_NAME)")
@@ -226,6 +228,13 @@ func main() {
 	srv := server.New(cfg.Port, cfg.EnablePprof, staticFS, store, configStore, reportSvc, frontendCfg, workflowExec, aiCfg, devlakeSvc, devlakeDB, workflowExecURL)
 	if err := srv.Run(ctx); err != nil {
 		logger.Error("server error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func mustEnsureSystemDashboards(ctx context.Context, store *database.MySQLStore, logger *slog.Logger) {
+	if err := store.EnsureSystemDashboards(ctx); err != nil {
+		logger.Error("failed to bootstrap system dashboards", "err", err)
 		os.Exit(1)
 	}
 }
@@ -377,4 +386,19 @@ func mustBool(key string, defaultVal bool) bool { //nolint:unparam
 		os.Exit(1)
 	}
 	return v
+}
+
+// privateEndpointsAllowed reports whether user-supplied URLs may resolve to
+// private or loopback addresses. Allowed by default; DEVLAKE_BLOCK_PRIVATE_ENDPOINTS
+// refuses them. The deprecated DEVLAKE_ALLOW_PRIVATE_ENDPOINTS=false is still
+// honored so deployments that opted into blocking keep it.
+func privateEndpointsAllowed(logger *slog.Logger) bool {
+	if mustBool("DEVLAKE_BLOCK_PRIVATE_ENDPOINTS", false) {
+		return false
+	}
+	if !mustBool("DEVLAKE_ALLOW_PRIVATE_ENDPOINTS", true) {
+		logger.Warn("DEVLAKE_ALLOW_PRIVATE_ENDPOINTS=false is deprecated; use DEVLAKE_BLOCK_PRIVATE_ENDPOINTS=true")
+		return false
+	}
+	return true
 }

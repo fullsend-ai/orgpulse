@@ -12,12 +12,15 @@ import KnotsDiagram from './KnotsDiagram'
 import StageDoughnut from './StageDoughnut'
 import ScatterChart from './ScatterChart'
 import StagesDiagram from './StagesDiagram'
+import TimelineDiagram from './TimelineDiagram'
+import DashboardDivider from './DashboardDivider'
 import { Portal } from '../Portal'
 
 type DiagramType =
   | 'table' | 'barChart' | 'stats' | 'knots' | 'info'
   | 'stagedoughnut' | 'sankey' | 'doughnut' | 'line'
-  | 'scatter' | 'stages' | 'bar' | 'multi'
+  | 'scatter' | 'stages' | 'bar'
+  | 'timeline'
 
 const CACHE_TTL_MS = 30 * 60 * 1000
 const NO_TYPE_PARAMS: TypeParams = { params: {}, missing: [] }
@@ -67,6 +70,13 @@ function extractExtraSources(diagramData: Record<string, unknown>): ExtraSource[
   return sources
 }
 
+function dashboardRequestParams(config: unknown): Record<string, unknown> {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return {}
+  const params = (config as Record<string, unknown>).params
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return {}
+  return params as Record<string, unknown>
+}
+
 interface DiagramState {
   loading: boolean
   dataUpdatedAt?: number
@@ -90,6 +100,7 @@ interface DiagramGridProps {
   timeRange: string
   customFrom: string
   customTo: string
+  scope?: Record<string, unknown>
 }
 
 function dataUpdatedAt(value: unknown): number | undefined {
@@ -101,9 +112,16 @@ function dataUpdatedAt(value: unknown): number | undefined {
 }
 
 
-function renderDiagramContent(type: DiagramType, data: Record<string, unknown>) {
+type LineControlValue = string | number | boolean
+
+function renderDiagramContent(
+  type: DiagramType,
+  data: Record<string, unknown>,
+  lineControlValues?: Record<string, LineControlValue>,
+  onLineControlChange?: (param: string, value: LineControlValue) => void,
+) {
   switch (type) {
-    case 'line': return <LineChart data={data} />
+    case 'line': return <LineChart data={data} controlValues={lineControlValues} onControlChange={onLineControlChange} />
     case 'bar': case 'barChart': return <BarChart data={data} />
     case 'doughnut': return <DoughnutChart data={data} />
     case 'sankey': return <SankeyChart data={data} />
@@ -113,6 +131,7 @@ function renderDiagramContent(type: DiagramType, data: Record<string, unknown>) 
     case 'stagedoughnut': return <StageDoughnut data={data} />
     case 'scatter': return <ScatterChart data={data} />
     case 'stages': return <StagesDiagram data={data} />
+    case 'timeline': return <TimelineDiagram data={data} />
     case 'info':
       return <div className="diagram-info-message">{(data as { message?: string }).message || ''}</div>
     default:
@@ -120,44 +139,28 @@ function renderDiagramContent(type: DiagramType, data: Record<string, unknown>) 
   }
 }
 
-function renderMultiResponse(items: Array<Record<string, unknown>>) {
-  const fullWidth: React.ReactNode[] = []
-  const inline: React.ReactNode[] = []
-  items.forEach((item, i) => {
-    const type = item.type as DiagramType
-    const data = (item.data || {}) as Record<string, unknown>
-    if (item.options && !data.options) {
-      (data as Record<string, unknown>).options = item.options
-    }
-    if (type === 'stats' || type === 'table') {
-      fullWidth.push(<div className="multi-widget-full" key={`fw-${i}`}>{renderDiagramContent(type, data)}</div>)
-    } else {
-      inline.push(<div className="multi-widget-inline" key={`in-${i}`}>{renderDiagramContent(type, data)}</div>)
-    }
-  })
-  return (
-    <>
-      {fullWidth}
-      {inline.length > 0 && <div className="multi-widget-row">{inline}</div>}
-    </>
-  )
-}
-
 export default function DiagramGrid({
-  dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo,
+  dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo, scope,
 }: DiagramGridProps) {
   const [states, setStates] = useState<Record<string, DiagramState>>({})
+  const [lineControlValues, setLineControlValues] = useState<Record<string, Record<string, LineControlValue>>>({})
+  const lineControlValuesRef = useRef<Record<string, Record<string, LineControlValue>>>({})
   const abortRef = useRef<AbortController | null>(null)
   const cacheRef = useRef<Map<string, CacheEntry>>(new Map())
   const body = useMemo(
-    () => buildBody(dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo),
-    [dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo],
+    () => buildBody(dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo, scope),
+    [dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo, scope],
   )
   const needsTypeParams = hasTypeParams(dashboard.type)
+  const requestParams = useMemo(() => dashboardRequestParams(dashboard.config), [dashboard.config])
   const [typeParams, setTypeParams] = useState<TypeParams | null>(needsTypeParams ? null : NO_TYPE_PARAMS)
   const [lastCollectedAt, setLastCollectedAt] = useState<string | null | undefined>(undefined)
 
   useEffect(() => {
+    if (dashboard.owner_type === 'system') {
+      setLastCollectedAt(null)
+      return
+    }
     let cancelled = false
     setLastCollectedAt(undefined)
     fetchDataFreshness(dashboard.owner_type, dashboard.owner_id)
@@ -192,6 +195,17 @@ export default function DiagramGrid({
     }, [],
   )
 
+  const buildDiagramRequest = useCallback(
+    (diagram: Diagram, id: string) => {
+      const requestBody = { ...body }
+      for (const [key, value] of Object.entries(lineControlValuesRef.current[id] || {})) {
+        if (!(key in requestBody)) requestBody[key] = value
+      }
+      return buildDiagramBody(requestBody, typeParams?.params ?? {}, diagram, requestParams)
+    },
+    [body, typeParams, requestParams],
+  )
+
   const loadAllDiagrams = useCallback(async () => {
     if (!dashboard.diagrams?.length || !typeParams) return
     if (abortRef.current) abortRef.current.abort()
@@ -201,6 +215,7 @@ export default function DiagramGrid({
     setStates(() => {
       const next: Record<string, DiagramState> = {}
       dashboard.diagrams!.forEach(d => {
+        if (d.type === 'divider') return
         const id = `diagram${d.position}`
         next[id] = { loading: true, error: null, noData: false, data: null, type: null, label: d.title || null, description: d.description || null, warning: null, datalinks: [], extraSources: [] }
       })
@@ -208,11 +223,11 @@ export default function DiagramGrid({
     })
 
     await Promise.all(
-      dashboard.diagrams.map(async diagram => {
+      dashboard.diagrams.filter(diagram => diagram.type !== 'divider').map(async diagram => {
         if (controller.signal.aborted) return
         const id = `diagram${diagram.position}`
         try {
-          const { data: result } = await loadDiagram(diagram, buildDiagramBody(body, typeParams.params, diagram), controller.signal)
+          const { data: result } = await loadDiagram(diagram, buildDiagramRequest(diagram, id), controller.signal)
           if (controller.signal.aborted) return
 
           if (!result || (typeof result === 'string' && result.trim() === '')) {
@@ -228,14 +243,7 @@ export default function DiagramGrid({
           }
 
           if (Array.isArray(jsonData)) {
-            const first = jsonData[0] as Record<string, unknown> | undefined
-            const links = Array.isArray(first?.datalinks) ? first.datalinks as DataLink[] : []
-            const firstData = (first?.data || {}) as Record<string, unknown>
-            const extras = extractExtraSources(firstData)
-            setStates(prev => ({
-              ...prev,
-              [id]: { ...prev[id]!, loading: false, dataUpdatedAt: dataUpdatedAt(jsonData), data: jsonData, type: 'multi', label: (first?.label as string) || prev[id]!.label, description: (first?.description as string) || prev[id]!.description, warning: null, datalinks: links, extraSources: extras },
-            }))
+            setStates(prev => ({ ...prev, [id]: { ...prev[id]!, loading: false, error: 'Workflow responses must contain exactly one diagram.', data: null, type: null, datalinks: [], extraSources: [] } }))
           } else {
             const resp = jsonData as Record<string, unknown>
             let diagramData = (resp.data || {}) as Record<string, unknown>
@@ -254,7 +262,7 @@ export default function DiagramGrid({
         }
       }),
     )
-  }, [dashboard, body, typeParams, loadDiagram])
+  }, [dashboard, typeParams, loadDiagram, buildDiagramRequest])
 
   useEffect(() => {
     loadAllDiagrams()
@@ -262,10 +270,10 @@ export default function DiagramGrid({
   }, [loadAllDiagrams])
 
   const handleReload = useCallback(
-    (dId: string, diagram: Diagram) => {
-      const diagramBody = buildDiagramBody(body, typeParams?.params ?? {}, diagram)
+    (dId: string, diagram: Diagram, keepContent = false) => {
+      const diagramBody = buildDiagramRequest(diagram, dId)
       cacheRef.current.delete(diagram.endpoint + '|' + JSON.stringify(diagramBody))
-      setStates(prev => ({ ...prev, [dId]: { ...prev[dId]!, loading: true, dataUpdatedAt: undefined, error: null, noData: false } }))
+      setStates(prev => ({ ...prev, [dId]: { ...prev[dId]!, loading: !keepContent, dataUpdatedAt: undefined, error: null, noData: false } }))
 
       const controller = abortRef.current || new AbortController()
       abortRef.current = controller
@@ -278,11 +286,7 @@ export default function DiagramGrid({
             return
           }
           if (Array.isArray(jsonData)) {
-            const first = jsonData[0] as Record<string, unknown> | undefined
-            const links = Array.isArray(first?.datalinks) ? first.datalinks as DataLink[] : []
-            const firstData = (first?.data || {}) as Record<string, unknown>
-            const extras = extractExtraSources(firstData)
-            setStates(prev => ({ ...prev, [dId]: { ...prev[dId]!, loading: false, dataUpdatedAt: dataUpdatedAt(jsonData), data: jsonData, type: 'multi', label: (first?.label as string) || prev[dId]!.label, datalinks: links, extraSources: extras } }))
+            setStates(prev => ({ ...prev, [dId]: { ...prev[dId]!, loading: false, error: 'Workflow responses must contain exactly one diagram.', data: null, type: null, datalinks: [], extraSources: [] } }))
           } else {
             const resp = jsonData as Record<string, unknown>
             let diagramData = (resp.data || {}) as Record<string, unknown>
@@ -298,7 +302,17 @@ export default function DiagramGrid({
           setStates(prev => ({ ...prev, [dId]: { ...prev[dId]!, loading: false, error: 'Failed to reload diagram.' } }))
         })
     },
-    [body, typeParams, loadDiagram],
+    [buildDiagramRequest, loadDiagram],
+  )
+
+  const handleLineControlChange = useCallback(
+    (dId: string, diagram: Diagram, param: string, value: LineControlValue) => {
+      const next = { ...lineControlValuesRef.current, [dId]: { ...lineControlValuesRef.current[dId], [param]: value } }
+      lineControlValuesRef.current = next
+      setLineControlValues(next)
+      handleReload(dId, diagram, true)
+    },
+    [handleReload],
   )
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -309,6 +323,11 @@ export default function DiagramGrid({
     if (!state?.data || !state.type) return null
     return state
   }, [expandedId, states])
+
+  const expandedDiagram = useMemo(
+    () => dashboard.diagrams?.find(diagram => `diagram${diagram.position}` === expandedId),
+    [dashboard.diagrams, expandedId],
+  )
 
   useEffect(() => {
     if (!expandedId) return
@@ -341,14 +360,14 @@ export default function DiagramGrid({
 
   return (
     <>
-      <div className="dashboard-metadata">
+      {dashboard.owner_type !== 'system' && <div className="dashboard-metadata">
         <span className="dashboard-metadata__range">
           Showing: <strong>{from && to ? `${from} – ${to}` : from ? `From ${from}` : to ? `Through ${to}` : 'All dates'}</strong>
         </span>
         <span>
           Last data collection (UTC): {lastCollectedAt === undefined ? 'Loading…' : lastCollectedAt === null ? 'Unavailable' : `${refreshedDate} ${refreshedTime}`}
         </span>
-      </div>
+      </div>}
       {typeParams && typeParams.missing.length > 0 && (
         <div className="dashboard-config-warning" role="alert">
           This dashboard requires the config {typeParams.missing.length === 1 ? 'entry' : 'entries'}{' '}
@@ -359,8 +378,11 @@ export default function DiagramGrid({
           the metrics use the workflow defaults. A team manager or admin can set {typeParams.missing.length === 1 ? 'it' : 'them'} in the team config.
         </div>
       )}
-      <div className={`diagrams-grid${dashboard.type === 'aicommitscanner' ? ' diagrams-grid--ai-commits' : ''}`}>
+      <div className={`diagrams-grid${dashboard.type === 'aicommitscanner' ? ' diagrams-grid--ai-commits' : ''}${dashboard.type === 'station-usage' ? ' diagrams-grid--station-usage' : ''}`}>
         {dashboard.diagrams.map(diagram => {
+          if (diagram.type === 'divider') {
+            return <DashboardDivider key={`divider${diagram.position}`} text={diagram.text || diagram.title || ''} description={diagram.description} />
+          }
           const id = `diagram${diagram.position}`
           const state = states[id]
           if (!state) return null
@@ -385,11 +407,12 @@ export default function DiagramGrid({
               onReload={() => handleReload(id, diagram)}
               onExpand={() => setExpandedId(id)}
             >
-              {state.data && state.type
-                ? state.type === 'multi'
-                  ? renderMultiResponse(state.data as Array<Record<string, unknown>>)
-                  : renderDiagramContent(state.type, state.data as Record<string, unknown>)
-                : null}
+              {state.data !== null && state.type && renderDiagramContent(
+                state.type,
+                state.data as Record<string, unknown>,
+                lineControlValues[id],
+                (param, value) => handleLineControlChange(id, diagram, param, value),
+              )}
             </DiagramCard>
           )
         })}
@@ -404,9 +427,12 @@ export default function DiagramGrid({
               {expandedState.label && (
                 <div className="diagram-card__header">{expandedState.label.replace(/<[^>]*>/g, '')}</div>
               )}
-              {expandedState.type === 'multi'
-                ? renderMultiResponse(expandedState.data as Array<Record<string, unknown>>)
-                : renderDiagramContent(expandedState.type!, expandedState.data as Record<string, unknown>)}
+              {renderDiagramContent(
+                expandedState.type!,
+                expandedState.data as Record<string, unknown>,
+                lineControlValues[expandedId!],
+                expandedDiagram ? (param, value) => handleLineControlChange(expandedId!, expandedDiagram, param, value) : undefined,
+              )}
             </div>
           </div>
         </div>

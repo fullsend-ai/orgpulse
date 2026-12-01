@@ -139,20 +139,29 @@ func (s *MySQLStore) decodeConfigValue(entityType, entityID, key, value string) 
 // CheckSecretEncryption fails when stored values are encrypted but no key is
 // configured, or when the configured key cannot decrypt them.
 func (s *MySQLStore) CheckSecretEncryption(ctx context.Context) error {
-	var count int
+	var count, workflowTokenCount int
 	if err := s.db.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM entity_config WHERE config_value LIKE ?", encryptedPrefix+"%").Scan(&count); err != nil {
 		return err
 	}
-	if count == 0 {
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM workflow_tokens WHERE token_value LIKE ?", encryptedPrefix+"%").Scan(&workflowTokenCount); err != nil {
+		return err
+	}
+	if count+workflowTokenCount == 0 {
 		return nil
 	}
 	if s.secrets == nil {
-		return fmt.Errorf("%d entity_config values are encrypted but CONFIG_ENCRYPTION_KEY is not set", count)
+		return fmt.Errorf("%d stored secrets are encrypted but CONFIG_ENCRYPTION_KEY is not set", count+workflowTokenCount)
 	}
 	var sample string
-	if err := s.db.QueryRowContext(ctx,
-		"SELECT config_value FROM entity_config WHERE config_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
+	if count > 0 {
+		if err := s.db.QueryRowContext(ctx,
+			"SELECT config_value FROM entity_config WHERE config_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
+			return err
+		}
+	} else if err := s.db.QueryRowContext(ctx,
+		"SELECT token_value FROM workflow_tokens WHERE token_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
 		return err
 	}
 	if _, err := s.secrets.open(sample); err != nil {

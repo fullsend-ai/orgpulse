@@ -512,7 +512,7 @@ func (s *MySQLStore) loadDashboards(ctx context.Context, ownerType string) (map[
 func (s *MySQLStore) loadDiagrams(ctx context.Context, dashes []dashRow, autoIDs map[int]int) error {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT dashboard_id, position, type, endpoint,
-		        span, COALESCE(title, ''), ai_analytics, COALESCE(description, ''),
+		        span, COALESCE(title, ''), COALESCE(text, ''), ai_analytics, COALESCE(description, ''),
 		        COALESCE(documentation_url, ''), params
 		 FROM diagrams ORDER BY dashboard_id, position`)
 	if err != nil {
@@ -526,7 +526,7 @@ func (s *MySQLStore) loadDiagrams(ctx context.Context, dashes []dashRow, autoIDs
 		var position int
 		var span sql.NullInt64
 		var params []byte
-		if err := rows.Scan(&dashID, &position, &d.Type, &d.Endpoint, &span, &d.Title, &d.AIAnalytics, &d.Description, &d.DocumentationURL, &params); err != nil {
+		if err := rows.Scan(&dashID, &position, &d.Type, &d.Endpoint, &span, &d.Title, &d.Text, &d.AIAnalytics, &d.Description, &d.DocumentationURL, &params); err != nil {
 			return err
 		}
 		d.Params = diagramParamsFromDB(params)

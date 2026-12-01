@@ -39,6 +39,7 @@ All configuration is via environment variables.
 | `ALERT_CHECK_INTERVAL_SECONDS` | no | `3600` | How often the scheduler checks alerts |
 | `SUBSCRIPTION_SPREAD_SECONDS` | no | `14400` | Time window over which due subscriptions are spread to avoid bursts |
 | `ALERT_SPREAD_SECONDS` | no | `7200` | Time window over which alert checks are spread to avoid bursts |
+| `DEVLAKE_BLOCK_PRIVATE_ENDPOINTS` | no | `false` | Refuse user-supplied URLs that resolve to private or loopback addresses: DevLake source and personal endpoints, and workflow `settings.json` `pullJSONURL` (see [docs/workflows.md](docs/workflows.md#settings)). Private addresses are allowed by default. Link-local (cloud metadata), multicast and unspecified addresses are always refused. Replaces the deprecated `DEVLAKE_ALLOW_PRIVATE_ENDPOINTS`; an explicit `DEVLAKE_ALLOW_PRIVATE_ENDPOINTS=false` still blocks |
 
  †All three of `DASHBOARD_DB_USER`, `DASHBOARD_DB_PASSWORD`, and `DASHBOARD_DB_NAME` must be set to enable the configuration database. The schema is **not** auto-created — run `make migrate` (or the pre-deploy Job in production) first; see [docs/migrations.md](docs/migrations.md). API keys are optional and reserved for headless/scripted programmatic access (e.g. CI pipelines, curl, external scripts); browser users in OpenShift/production are authenticated via OAuth proxy and `ADMIN_USERS`, and in local dev via `AUTH_TEST_MODE` / `DEV_ADMIN_OVERRIDE`. Set `DASHBOARD_ADMIN_API_KEY` only if you need to bootstrap a static key for programmatic access on first run.
 

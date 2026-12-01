@@ -180,7 +180,7 @@ Fields that are parsed but **ignored** during import:
 - `blueprintid`, `blueprintids` — DevLake blueprint IDs from the source system
 - `dashboards` — will be added in a future version
 
-A demo import JSON with Jira scope config is at `examples/demo-import.json`.
+import JSON with Jira scope config is at `examples/demo-import.json`.
 
 ## Jira Scope Configuration
 

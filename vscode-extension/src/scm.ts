@@ -54,7 +54,7 @@ export class StagingScm implements vscode.Disposable {
     this.group.hideWhenEmpty = false;
 
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(rootDir, "{input.js,output.js,test_input.json,sql/**,tests/**}")
+      new vscode.RelativePattern(rootDir, "{input.js,pulldata.js,output.js,settings.json,test_input.json,sql/**,tests/**}")
     );
     watcher.onDidChange(() => this.scheduleRefresh());
     watcher.onDidCreate(() => this.scheduleRefresh());
@@ -216,7 +216,7 @@ export class StagingScm implements vscode.Disposable {
         files.set(relative, fs.readFileSync(full, "utf-8"));
       }
     };
-    for (const entry of ["input.js", "output.js", "test_input.json", "sql", "tests"]) {
+    for (const entry of ["input.js", "pulldata.js", "output.js", "settings.json", "test_input.json", "sql", "tests"]) {
       visit(entry);
     }
     return files;

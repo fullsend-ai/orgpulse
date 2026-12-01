@@ -241,6 +241,24 @@ func TestDiagramMarshalPosition(t *testing.T) {
 	}
 }
 
+func TestDiagramMarshalDividerText(t *testing.T) {
+	d := Diagram{Type: "divider", Text: "Delivery health"}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatalf("marshal divider: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("unmarshal divider: %v", err)
+	}
+	if m["text"] != "Delivery health" {
+		t.Errorf("text = %v, want Delivery health", m["text"])
+	}
+	if _, ok := m["endpoint"]; ok {
+		t.Errorf("endpoint should be omitted for divider: %v", m["endpoint"])
+	}
+}
+
 func TestOverrideRepoMarshal(t *testing.T) {
 	r := OverrideRepo{
 		ID:    "repo1",

@@ -4,7 +4,9 @@ import { AppSidebar } from './AppSidebar'
 import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { TopBar, type TimeRange } from './TopBar'
 import DiagramGrid from './charts/DiagramGrid'
-import { usesRepoFilter } from './charts/diagramRequest'
+import { ExternalDashboard } from './ExternalDashboard'
+import { usesRepoFilter, usesTimeRange } from './charts/diagramRequest'
+import { SYSTEM_FULLSEND_DASHBOARD_ID, dashboardDropdownDefaultValue, dashboardDropdowns, dashboardDropdownValue, isSystemFullsendDashboard } from './systemDashboards'
 import {
   fetchAuthMe,
   fetchConfig,
@@ -67,13 +69,35 @@ function landingScope(orgs: Org[], products: Product[], grant: AuthGrant): { org
   return { org: parentOrg?.id || '', product: parentProduct?.id || '', team }
 }
 
+function dashboardScopes(
+  orgs: Org[],
+  products: Product[],
+  selectedOrg: string,
+  selectedProduct: string,
+  selectedTeam: string,
+): Array<{ ownerType: 'org' | 'product' | 'team'; ownerId: string }> {
+  const productID = selectedTeam
+    ? products.find(product => product.teams?.includes(selectedTeam))?.id || selectedProduct
+    : selectedProduct
+  const orgID = productID
+    ? orgs.find(org => org.products?.includes(productID))?.id || selectedOrg
+    : selectedOrg
+  const scopes: Array<{ ownerType: 'org' | 'product' | 'team'; ownerId: string }> = []
+  if (selectedTeam) scopes.push({ ownerType: 'team', ownerId: selectedTeam })
+  if (productID) scopes.push({ ownerType: 'product', ownerId: productID })
+  if (orgID) scopes.push({ ownerType: 'org', ownerId: orgID })
+  return scopes
+}
+
 export function App() {
   const [config, setConfig] = useState<FrontendConfig | null>(null)
   const [orgs, setOrgs] = useState<Org[]>([])
   const [allProducts, setAllProducts] = useState<Product[]>([])
   const [allTeams, setAllTeams] = useState<Team[]>([])
   const [dashboards, setDashboards] = useState<Dashboard[]>([])
+  const [systemDashboards, setSystemDashboards] = useState<Dashboard[]>([])
   const [activeDashboard, setActiveDashboard] = useState('')
+  const [stationSelection, setStationSelection] = useState('all')
   const pendingDashboard = useRef(INIT_PARAMS.get('dashboard') || '')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [selectedOrg, setSelectedOrg] = useState(INIT_PARAMS.get('org') || '')
@@ -89,6 +113,11 @@ export function App() {
   const [projects, setProjects] = useState<WorkitemProject[]>([])
   const [selectedRepos, setSelectedRepos] = useState<string[]>(() => [...new Set(INIT_PARAMS.getAll('repo').filter(Boolean))])
   const [selectedProjects, setSelectedProjects] = useState<string[]>([])
+  const [fullsendScope, setFullsendScope] = useState<Record<string, string>>({
+    systems: INIT_PARAMS.get('systems') || 'all',
+    org: INIT_PARAMS.get('fullsend_org') || 'all',
+  })
+  const [aggregateDashboardScope, setAggregateDashboardScope] = useState<Record<string, string>>({})
   const [scopeReady, setScopeReady] = useState(false)
   const [noAccess, setNoAccess] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -115,8 +144,8 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     fetchConfig().then(setConfig).catch(() => setConfig(null))
-    Promise.all([fetchOrgs(), fetchProducts(), fetchTeams(), fetchAuthMe().catch(() => null)])
-      .then(([o, p, t, me]) => {
+    Promise.all([fetchOrgs(), fetchProducts(), fetchTeams(), fetchAuthMe().catch(() => null), fetchDashboards('system', 'system')])
+      .then(([o, p, t, me, systems]) => {
         if (cancelled) return
         const loadedOrgs = o || []
         const loadedProducts = p || []
@@ -124,6 +153,7 @@ export function App() {
         setOrgs(loadedOrgs)
         setAllProducts(loadedProducts)
         setAllTeams(loadedTeams)
+        setSystemDashboards(systems || [])
         const urlOrg = INIT_PARAMS.get('org') || ''
         const urlProduct = INIT_PARAMS.get('product') || ''
         const urlTeam = INIT_PARAMS.get('team') || ''
@@ -161,42 +191,36 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    let ownerType: string
-    let ownerId: string
-
-    if (selectedTeam) {
-      ownerType = 'team'
-      ownerId = selectedTeam
-    } else if (selectedProduct) {
-      ownerType = 'product'
-      ownerId = selectedProduct
-    } else if (selectedOrg) {
-      ownerType = 'org'
-      ownerId = selectedOrg
-    } else {
+    let cancelled = false
+    const scopes = dashboardScopes(orgs, allProducts, selectedOrg, selectedProduct, selectedTeam)
+    if (scopes.length === 0) {
       setDashboards([])
-      setActiveDashboard('')
+      if (pendingDashboard.current === SYSTEM_FULLSEND_DASHBOARD_ID || activeDashboard === SYSTEM_FULLSEND_DASHBOARD_ID) setActiveDashboard(SYSTEM_FULLSEND_DASHBOARD_ID)
+      else setActiveDashboard('')
       return
     }
 
-    fetchDashboards(ownerType, ownerId)
-      .then(dbs => {
-        const list = dbs || []
+    Promise.allSettled(scopes.map(scope => fetchDashboards(scope.ownerType, scope.ownerId)))
+      .then(results => {
+        if (cancelled) return
+        const list = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
         setDashboards(list)
         const pending = pendingDashboard.current
         if (pending && list.some(d => d.dashboard_id === pending)) {
           setActiveDashboard(pending)
-        } else {
+        } else if (activeDashboard !== SYSTEM_FULLSEND_DASHBOARD_ID) {
           setActiveDashboard(list.length > 0 ? list[0]!.dashboard_id : '')
         }
         pendingDashboard.current = ''
       })
       .catch(() => {
+        if (cancelled) return
         setDashboards([])
-        setActiveDashboard('')
+        if (activeDashboard !== SYSTEM_FULLSEND_DASHBOARD_ID) setActiveDashboard('')
         pendingDashboard.current = ''
       })
-  }, [selectedOrg, selectedProduct, selectedTeam])
+    return () => { cancelled = true }
+  }, [orgs, allProducts, selectedOrg, selectedProduct, selectedTeam])
 
   useEffect(() => {
     let cancelled = false
@@ -240,6 +264,10 @@ export function App() {
     if (selectedProduct) params.set('product', selectedProduct)
     if (selectedTeam) params.set('team', selectedTeam)
     if (activeDashboard) params.set('dashboard', activeDashboard)
+    if (activeDashboard === SYSTEM_FULLSEND_DASHBOARD_ID) {
+      params.set('systems', fullsendScope.systems || 'all')
+      params.set('fullsend_org', fullsendScope.org || 'all')
+    }
     for (const repo of selectedRepos) params.append('repo', repo)
     params.set('range', timeRange)
     if (timeRange === 'custom') {
@@ -249,7 +277,7 @@ export function App() {
     const search = params.toString()
     const url = search ? `${window.location.pathname}?${search}` : window.location.pathname
     window.history.replaceState(null, '', url)
-  }, [selectedOrg, selectedProduct, selectedTeam, activeDashboard, selectedRepos, timeRange, customFrom, customTo])
+  }, [selectedOrg, selectedProduct, selectedTeam, activeDashboard, selectedRepos, timeRange, customFrom, customTo, fullsendScope])
 
   const productMap = useMemo(() => {
     const map = new Map<string, Product>()
@@ -290,13 +318,52 @@ export function App() {
       .map(t => ({ value: t.id, label: t.name || t.id }))
   }, [selectedProduct, productMap, teamMap])
 
+  const navigationDashboards = useMemo(
+    () => [...systemDashboards, ...dashboards],
+    [systemDashboards, dashboards],
+  )
+
   const currentDashboard = useMemo(
-    () => dashboards.find(d => d.dashboard_id === activeDashboard),
-    [dashboards, activeDashboard],
+    () => navigationDashboards.find(d => d.dashboard_id === activeDashboard),
+    [navigationDashboards, activeDashboard],
   )
 
   const isIssueDashboard = currentDashboard?.type === 'issuecycletime'
-  const usesRepos = !isIssueDashboard && usesRepoFilter(currentDashboard?.type)
+  const isProductDashboard = currentDashboard?.type === 'product-dashboard'
+  const isStationUsage = currentDashboard?.type === 'station-usage'
+  const isExternalDashboard = currentDashboard?.type === 'external'
+  const isOrgDashboard = currentDashboard?.type === 'org-dashboard'
+  const isAggregateDashboard = isProductDashboard || isOrgDashboard
+  const usesRepos = !isStationUsage && !isIssueDashboard && usesRepoFilter(currentDashboard?.type)
+  const needsSourceData = usesRepos || isIssueDashboard
+  const isSystemFullsend = isSystemFullsendDashboard(currentDashboard)
+  const configuredDropdowns = useMemo(
+    () => dashboardDropdowns(currentDashboard?.config),
+    [currentDashboard?.config],
+  )
+  const aggregateDashboardDropdownScope = useMemo(
+    () => Object.fromEntries(configuredDropdowns.map(dropdown => [
+      dropdown.reference,
+      dashboardDropdownValue(dropdown, aggregateDashboardScope[dropdown.reference]),
+    ])),
+    [configuredDropdowns, aggregateDashboardScope],
+  )
+
+  const selectFullsendDropdown = (reference: string, value: string) => {
+    setFullsendScope(scope => {
+      const next = { ...scope, [reference]: value }
+      if (value !== 'all') {
+        for (const dropdown of configuredDropdowns) {
+          if (dropdown.reference !== reference) next[dropdown.reference] = 'all'
+        }
+      }
+      return next
+    })
+  }
+
+  const selectAggregateDashboardDropdown = (reference: string, value: string) => {
+    setAggregateDashboardScope(scope => ({ ...scope, [reference]: value }))
+  }
 
   const repoItems = useMemo(
     () => repos.map(r => ({
@@ -339,7 +406,7 @@ export function App() {
         username={config?.user_name || ''}
         isAdmin={config?.is_admin}
         testMode={config?.test_mode}
-        dashboards={dashboards}
+        dashboards={navigationDashboards}
         activeDashboard={activeDashboard}
         onDashboardSelect={id => { setActiveDashboard(id); if (settingsOpen) closeSettings() }}
         onSettingsClick={() => settingsOpen ? closeSettings() : setSettingsOpen(true)}
@@ -369,11 +436,13 @@ export function App() {
           customTo={customTo}
           onTimeRangeChange={setTimeRange}
           onCustomRangeApply={(from, to) => { setCustomFrom(from); setCustomTo(to) }}
-          timeRangeEnabled={!!currentDashboard}
+          timeRangeEnabled={!!currentDashboard && usesTimeRange(currentDashboard.type)}
+          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard}
+          scopeEnabled={!isSystemFullsend}
         />
         {!scopeReady ? (
           <div className="settings-loader"><div className="diagram-card__spinner" /></div>
-        ) : noAccess ? (
+        ) : noAccess && !isSystemFullsend ? (
           <div className="dashboard-content">
             <div className="dashboard-empty">You do not have access to an organization, product, or team.</div>
           </div>
@@ -399,8 +468,43 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <div className="dashboard-content">
-                {(usesRepos && repoItems.length > 0) ? (
+              <div className={`dashboard-content${isExternalDashboard ? ' dashboard-content--external' : ''}`}>
+                {isExternalDashboard ? (
+                  <ExternalDashboard dashboard={currentDashboard} />
+                ) : isSystemFullsend ? (
+                  <div className="content-filter-bar">
+                    {configuredDropdowns.map(dropdown => {
+                      const defaultValue = dashboardDropdownDefaultValue(dropdown)
+                      return <div key={dropdown.reference} className="content-filter-bar__group">
+                        <label className="content-filter-bar__label" htmlFor={`fullsend-${dropdown.reference}-select`}>{dropdown.label}</label>
+                        <select id={`fullsend-${dropdown.reference}-select`} className="content-filter-bar__select" value={fullsendScope[dropdown.reference] || defaultValue} onChange={e => selectFullsendDropdown(dropdown.reference, e.target.value)}>
+                          {dropdown.options.map(option => <option key={option.key} value={option.key}>{option.value}</option>)}
+                        </select>
+                      </div>
+                    })}
+                  </div>
+                ) : isAggregateDashboard && configuredDropdowns.length > 0 ? (
+                  <div className="content-filter-bar">
+                    {configuredDropdowns.map(dropdown => (
+                      <div key={dropdown.reference} className="content-filter-bar__group">
+                        <label className="content-filter-bar__label" htmlFor={`dashboard-${dropdown.reference}-select`}>{dropdown.label}</label>
+                        <select id={`dashboard-${dropdown.reference}-select`} className="content-filter-bar__select" value={aggregateDashboardDropdownScope[dropdown.reference]} onChange={e => selectAggregateDashboardDropdown(dropdown.reference, e.target.value)}>
+                          {dropdown.options.map(option => <option key={option.key} value={option.key}>{option.value}</option>)}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                ) : isStationUsage ? (
+                  <div className="content-filter-bar">
+                    <label className="content-filter-bar__label" htmlFor="station-usage-filter">Station</label>
+                    <select id="station-usage-filter" className="content-filter-bar__select" value={stationSelection} onChange={event => setStationSelection(event.target.value)}>
+                      <option value="all">All stations</option>
+                      <option value="rfe">RFE Autofixer</option>
+                      <option value="epic">Epic Decomposer</option>
+                      <option value="strategy">Strategy Creator</option>
+                    </select>
+                  </div>
+                ) : (usesRepos && repoItems.length > 0) ? (
                   <div className="content-filter-bar">
                     <span className="content-filter-bar__label">Repository</span>
                     <MultiSelectDropdown
@@ -433,14 +537,25 @@ export function App() {
                     />
                   </div>
                 ) : null}
-                {loadedSourceKey === sourceKey && (sourceLoadError ? (
+                {(isSystemFullsend || !needsSourceData || loadedSourceKey === sourceKey) && (isSystemFullsend ? <DiagramGrid
+                  key={SYSTEM_FULLSEND_DASHBOARD_ID}
+                  dashboard={currentDashboard}
+                  repos={[]}
+                  selectedRepos={[]}
+                  projects={[]}
+                  selectedProjects={[]}
+                  timeRange={timeRange}
+                  customFrom={customFrom}
+                  customTo={customTo}
+                  scope={fullsendScope}
+                /> : sourceLoadError && needsSourceData ? (
                   <div className="dashboard-empty">Unable to load team sources. Please reload and try again.</div>
                 ) : usesRepos && unavailableRepos.length > 0 ? (
                   <div className="dashboard-empty">The linked repository selection is unavailable for this team or product: {unavailableRepos.join(', ')}. Choose an available repository to view metrics.</div>
                 ) : isIssueDashboard && projects.length === 0 ? (
                   <div className="dashboard-empty">No Jira source is configured for this selection. Add a Jira source to view issue metrics.</div>
                 ) : <DiagramGrid
-                  key={`${sourceKey}|${activeDashboard}`}
+                  key={`${sourceKey}|${activeDashboard}|${isStationUsage ? stationSelection : ''}`}
                   dashboard={currentDashboard}
                   repos={repos}
                   selectedRepos={selectedRepos}
@@ -449,6 +564,13 @@ export function App() {
                   timeRange={timeRange}
                   customFrom={customFrom}
                   customTo={customTo}
+                  scope={isStationUsage
+                    ? { station: stationSelection }
+                    : isProductDashboard
+                    ? { ...aggregateDashboardDropdownScope, productid: currentDashboard.owner_id }
+                    : isOrgDashboard
+                      ? { ...aggregateDashboardDropdownScope, orgid: currentDashboard.owner_id }
+                      : undefined}
                 />)}
               </div>
             )

@@ -62,6 +62,9 @@
           "type": "string",
           "description": "HTML-safe description shown below the dashboard title."
         },
+        "config": {
+          "description": "Optional JSON configuration for this dashboard type."
+        },
         "chaturl": {
           "type": "string",
           "format": "uri",
@@ -81,7 +84,10 @@
     },
     "diagram": {
       "type": "object",
-      "required": ["endpoint"],
+      "anyOf": [
+        {"required": ["endpoint"]},
+        {"required": ["type", "text"], "properties": {"type": {"const": "divider"}}}
+      ],
       "additionalProperties": false,
       "properties": {
         "position": {
@@ -106,6 +112,10 @@
         "title": {
           "type": "string",
           "description": "Optional override title for this diagram widget."
+        },
+        "text": {
+          "type": "string",
+          "description": "Divider title when type is 'divider'."
         },
         "aianalytics": {
           "type": "boolean",

@@ -15,6 +15,7 @@ const ScriptsPanel = lazy(() => import('./ScriptsPanel'))
 const SchemasPanel = lazy(() => import('./SchemasPanel'))
 const WorkflowsPanel = lazy(() => import('./WorkflowsPanel'))
 const KeysPanel = lazy(() => import('./KeysPanel'))
+const TokensPanel = lazy(() => import('./TokensPanel'))
 const DevLakeDBPanel = lazy(() => import('./DevLakeDBPanel'))
 
 interface TabDef {
@@ -26,7 +27,8 @@ const TABS: TabDef[] = [
   { id: 'orgs', label: 'Organizations' },
   { id: 'products', label: 'Products' },
   { id: 'teams', label: 'Teams' },
-  { id: 'dashboards', label: 'Dashboards' },
+  { id: 'dashboards', label: 'Scoped Dashboards' },
+  { id: 'system-dashboards', label: 'System Dashboards' },
   { id: 'sources', label: 'Sources' },
   { id: 'config', label: 'Configuration' },
   { id: 'subscriptions', label: 'Subscriptions' },
@@ -36,6 +38,7 @@ const TABS: TabDef[] = [
   { id: 'schemas', label: 'JSON Schemas' },
   { id: 'workflows', label: 'Workflows' },
   { id: 'keys', label: 'API Keys' },
+  { id: 'tokens', label: 'Tokens' },
   { id: 'devlakedb', label: 'DevLake DB' },
 ]
 
@@ -121,7 +124,8 @@ export default function AdminPage({ isAdmin, closing, onBack }: AdminPageProps) 
       case 'orgs': return <OrgsPanel />
       case 'products': return <ProductsPanel />
       case 'teams': return <TeamsPanel />
-      case 'dashboards': return <DashboardsPanel />
+      case 'dashboards': return <DashboardsPanel key="scoped" />
+      case 'system-dashboards': return <DashboardsPanel key="system" systemOnly />
       case 'sources': return <SourcesPanel />
       case 'config': return <ConfigPanel />
       case 'subscriptions': return <SubscriptionsPanel />
@@ -131,6 +135,7 @@ export default function AdminPage({ isAdmin, closing, onBack }: AdminPageProps) 
       case 'schemas': return <SchemasPanel />
       case 'workflows': return <WorkflowsPanel />
       case 'keys': return <KeysPanel />
+      case 'tokens': return <TokensPanel />
       case 'devlakedb': return <DevLakeDBPanel />
       default: return null
     }

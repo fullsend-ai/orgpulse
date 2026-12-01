@@ -1,13 +1,120 @@
-import { useState, useCallback, useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 
 interface TableData {
   columns?: string[]
   rows?: Record<string, unknown>[]
-  defaultSort?: string
   fullRepoNames?: boolean
 }
 
-type SortDir = 'asc' | 'desc'
+type CellFormat = 'emphasis' | 'muted' | 'success' | 'warning' | 'danger'
+type KnotState = 'complete' | 'current' | 'upcoming'
+
+interface CellLine {
+  text?: unknown
+  format?: CellFormat
+}
+
+interface ProgressCell {
+  value?: unknown
+  max?: unknown
+  label?: unknown
+  detail?: unknown
+}
+
+interface Knot {
+  state: KnotState
+  tooltip: string
+}
+
+function isCellFormat(value: unknown): value is CellFormat {
+  return value === 'emphasis' || value === 'muted' || value === 'success' || value === 'warning' || value === 'danger'
+}
+
+function cellLink(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const href = (raw as { href?: unknown }).href
+  if (typeof href !== 'string') return null
+  try {
+    const url = new URL(href)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+function cellLines(raw: unknown): Array<{ text: string; format?: CellFormat }> {
+  if (typeof raw === 'object' && raw !== null) {
+    const value = raw as { display?: unknown; lines?: unknown }
+    if (Array.isArray(value.lines)) {
+      return value.lines.map((line) => {
+        if (typeof line === 'object' && line !== null) {
+          const item = line as CellLine
+          return { text: String(item.text ?? ''), ...(isCellFormat(item.format) ? { format: item.format } : {}) }
+        }
+        return { text: String(line ?? '') }
+      })
+    }
+    raw = value.display ?? ''
+  }
+  return String(raw ?? '').split(/\r?\n/).map(text => ({ text }))
+}
+
+function knotStateLabel(state: KnotState): string {
+  return state === 'complete' ? 'Completed' : state === 'current' ? 'Current phase' : 'Upcoming'
+}
+
+function knotStates(raw: unknown): Knot[] | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const knots = (raw as { knots?: unknown }).knots
+  if (!Array.isArray(knots) || knots.length === 0) return null
+  return knots.map((knot) => {
+    const value: { state?: unknown; tooltip?: unknown } = typeof knot === 'object' && knot !== null ? knot as { state?: unknown; tooltip?: unknown } : { state: knot }
+    const state = value.state === 'complete' || value.state === 'current' || value.state === 'upcoming' ? value.state : 'upcoming'
+    return { state, tooltip: typeof value.tooltip === 'string' && value.tooltip.trim() ? value.tooltip : knotStateLabel(state) }
+  })
+}
+
+function cellProgress(raw: unknown): { value: number; max: number; label: string; detail: string } | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const progress = (raw as { progress?: unknown }).progress
+  if (typeof progress !== 'object' || progress === null || Array.isArray(progress)) return null
+  const value = progress as ProgressCell
+  const current = Number(value.value)
+  const max = Number(value.max)
+  if (!Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return null
+  return {
+    value: Math.max(0, Math.min(current, max)),
+    max,
+    label: String(value.label ?? ''),
+    detail: String(value.detail ?? ''),
+  }
+}
+
+function PhaseKnots({ knots }: { knots: Knot[] }) {
+  return (
+    <span className="diagram-table-knots" aria-label={`Phase progress: ${knots.map(knot => knot.tooltip).join(', ')}`}>
+      {knots.map((knot, index) => (
+        <Fragment key={index}>
+          {index > 0 && (
+            <span className={`diagram-table-knots__line diagram-table-knots__line--${knot.state === 'upcoming' ? 'upcoming' : knots[index - 1]!.state === 'complete' ? 'complete' : 'current'}`} />
+          )}
+          <span className={`diagram-table-knots__dot diagram-table-knots__dot--${knot.state}`} title={knot.tooltip} aria-label={knot.tooltip} />
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
+function CellProgress({ progress }: { progress: { value: number; max: number; label: string; detail: string } }) {
+  const percent = Math.round((progress.value / progress.max) * 100)
+  return (
+    <span className="diagram-table-progress" aria-label={`${progress.label}: ${progress.detail || `${percent}%`}`}>
+      {progress.label && <span className="diagram-table-progress__label">{progress.label}</span>}
+      {progress.detail && <span className="diagram-table-progress__detail">{progress.detail}</span>}
+      <span className="diagram-table-progress__track"><span className="diagram-table-progress__fill" style={{ width: `${percent}%` }} /></span>
+    </span>
+  )
+}
 
 export function DataTable({ data }: { data: TableData }) {
   const columns = data.columns || []
@@ -17,49 +124,17 @@ export function DataTable({ data }: { data: TableData }) {
     [columns],
   )
 
-  const defaultSortCol = data.defaultSort || 'Median Cycle Time (hrs)'
-  const [sortCol, setSortCol] = useState<string | null>(
-    visibleColumns.includes(defaultSortCol) ? defaultSortCol : null,
-  )
-  const [sortDir, setSortDir] = useState<SortDir>('desc')
-
-  const sortedRows = useMemo(() => {
-    if (!sortCol) return rows
-    const colIdx = visibleColumns.indexOf(sortCol)
-    if (colIdx < 0) return rows
-    return [...rows].sort((a, b) => {
-      const rawA = a[sortCol]
-      const rawB = b[sortCol]
-      const aVal =
-        typeof rawA === 'object' && rawA !== null && 'sort' in rawA
-          ? String((rawA as { sort: unknown }).sort)
-          : String(rawA ?? '')
-      const bVal =
-        typeof rawB === 'object' && rawB !== null && 'sort' in rawB
-          ? String((rawB as { sort: unknown }).sort)
-          : String(rawB ?? '')
-      const aNum = parseFloat(aVal)
-      const bNum = parseFloat(bVal)
-      if (!isNaN(aNum) && !isNaN(bNum)) {
-        return sortDir === 'asc' ? aNum - bNum : bNum - aNum
-      }
-      return sortDir === 'asc'
-        ? aVal.localeCompare(bVal)
-        : bVal.localeCompare(aVal)
-    })
-  }, [rows, sortCol, sortDir, visibleColumns])
-
-  const handleSort = useCallback(
-    (col: string) => {
-      if (sortCol === col) {
-        setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
-      } else {
-        setSortCol(col)
-        setSortDir('asc')
-      }
-    },
-    [sortCol],
-  )
+  const groupedRows = useMemo(() => {
+    const groups: Array<{ title: string | null; rows: Record<string, unknown>[] }> = []
+    for (const row of rows) {
+      const groupValue = row._group
+      const title = typeof groupValue === 'string' && groupValue.trim() ? groupValue : null
+      const currentGroup = groups[groups.length - 1]
+      if (!currentGroup || currentGroup.title !== title) groups.push({ title, rows: [] })
+      groups[groups.length - 1]!.rows.push(row)
+    }
+    return groups
+  }, [rows])
 
   if (visibleColumns.length === 0 || rows.length === 0) {
     return (
@@ -77,59 +152,76 @@ export function DataTable({ data }: { data: TableData }) {
             {visibleColumns.map((col) => (
               <th
                 key={col}
-                className="sortable-th"
                 data-col={col}
-                style={{ cursor: 'pointer' }}
-                onClick={() => handleSort(col)}
               >
-                {col}{' '}
-                <span className="sort-arrow">
-                  {sortCol === col
-                    ? sortDir === 'asc'
-                      ? ' ▲'
-                      : ' ▼'
-                    : ' ↕'}
-                </span>
+                {col}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {sortedRows.map((row, rowIdx) => {
-            const rowClass = row._rowClass
-              ? String(row._rowClass)
-              : undefined
-            return (
-              <tr key={rowIdx} className={rowClass}>
-                {visibleColumns.map((col) => {
-                  const raw = row[col] !== undefined ? row[col] : ''
-                  const isObj =
-                    typeof raw === 'object' && raw !== null
-                  const val = isObj
-                    ? String((raw as { display?: unknown }).display ?? '')
-                    : String(raw)
+          {groupedRows.map((group, groupIdx) => (
+            <Fragment key={`${group.title ?? 'rows'}-${groupIdx}`}>
+              {group.title && (
+                <tr className="diagram-table-group">
+                  <th colSpan={visibleColumns.length} scope="colgroup">{group.title}</th>
+                </tr>
+              )}
+              {group.rows.map((row, rowIdx) => {
+                const rowClass = row._rowClass
+                  ? String(row._rowClass)
+                  : undefined
+                return (
+                  <tr key={`${groupIdx}-${rowIdx}`} className={rowClass}>
+                    {visibleColumns.map((col) => {
+                      const raw = row[col] !== undefined ? row[col] : ''
+                      const knots = knotStates(raw)
+                      if (knots) {
+                        return <td key={col} className="diagram-table-cell diagram-table-cell--knots"><PhaseKnots knots={knots} /></td>
+                      }
+                      const progress = cellProgress(raw)
+                      if (progress) {
+                        return <td key={col} className="diagram-table-cell diagram-table-cell--progress"><CellProgress progress={progress} /></td>
+                      }
+                      const lines = cellLines(raw)
+                      const val = lines.map(line => line.text).join('\n')
 
-                  if (
-                    col === 'Repository' &&
-                    !data.fullRepoNames &&
-                    typeof val === 'string' &&
-                    val.includes('/')
-                  ) {
-                    const shortName = val.substring(
-                      val.lastIndexOf('/') + 1,
-                    )
-                    return (
-                      <td key={col} title={val}>
-                        {shortName}
-                      </td>
-                    )
-                  }
+                      const href = cellLink(raw)
+                      if (href) {
+                        return <td key={col} className="diagram-table-cell"><a href={href} target="_blank" rel="noopener noreferrer">{val}</a></td>
+                      }
 
-                  return <td key={col}>{val}</td>
-                })}
-              </tr>
-            )
-          })}
+                      if (
+                        col === 'Repository' &&
+                        !data.fullRepoNames &&
+                        typeof val === 'string' &&
+                        val.includes('/')
+                      ) {
+                        const shortName = val.substring(
+                          val.lastIndexOf('/') + 1,
+                        )
+                        return (
+                          <td key={col} className="diagram-table-cell" title={val}>
+                            <span className="diagram-table-cell__line">{shortName}</span>
+                          </td>
+                        )
+                      }
+
+                      return (
+                        <td key={col} className="diagram-table-cell">
+                          {lines.map((line, lineIdx) => (
+                            <span key={lineIdx} className={`diagram-table-cell__line${line.format ? ` diagram-table-cell__line--${line.format}` : ''}`}>
+                              {line.text}
+                            </span>
+                          ))}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                )
+              })}
+            </Fragment>
+          ))}
         </tbody>
       </table>
     </div>

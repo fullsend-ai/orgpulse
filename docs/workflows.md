@@ -6,7 +6,7 @@ Workflows are named data pipelines that expose HTTP endpoints. Each workflow fol
 2. **SQL Queries** — one or more parameterized SQL statements executed in parallel against the data lake.
 3. **Output Transform** — a JavaScript function that combines query results into the final response.
 
-Published workflows are available at `GET/POST /workflows/staging/<name>` (local execution) and `GET/POST /workflows/production/<name>` (proxied to the workflow execution service). These endpoints require authentication and enforce the caller's data scope.
+Published workflows are available at `GET/POST /workflows/staging/<name>` (local execution) and `GET/POST /workflows/production/<name>` (proxied to the workflow execution service). These endpoints return `Access-Control-Allow-Origin: *` and support CORS preflight requests. When authentication is enabled, callers must use application credentials such as `Authorization: Bearer <token>` or `X-API-Key`; CORS does not bypass authorization.
 
 ## Data Model
 
@@ -18,7 +18,9 @@ Published workflows are available at `GET/POST /workflows/staging/<name>` (local
 | `name` | string | column | URL-safe endpoint name (unique) |
 | `description` | string | column | Human-readable description |
 | `input_script` | string | column | JavaScript — input transformation |
+| `pull_data_script` | string | column | Optional JavaScript data collection step (`pulldata.js`) |
 | `output_script` | string | column | JavaScript — output transformation |
+| `settings` | string | column | JSON object — workflow settings (`settings.json` in the VS Code editor). See [Settings](#settings) |
 | `test_input` | string | column | JSON — default test parameters |
 | `tests` | array | column (JSON) | Test cases (name, input JSON, assert script, optional schema_id) |
 | `version` | int | column | Publication version (0 = unpublished draft) |
@@ -34,15 +36,15 @@ Published workflows are available at `GET/POST /workflows/staging/<name>` (local
 The `workflows` table columns (after all migrations):
 
 ```sql
-id, name, description, input_script, output_script, test_input, tests,
+id, name, description, input_script, pull_data_script, output_script, settings, test_input, tests,
 archived, draft, version, created_at, updated_at
 ```
 
 The `workflow_versions` table columns:
 
 ```sql
-id, workflow_id, version, name, description, input_script, output_script,
-test_input, queries (JSON), tests, publish_note, production (BOOLEAN),
+id, workflow_id, version, name, description, input_script, pull_data_script, output_script,
+settings, test_input, queries (JSON), tests, publish_note, production (BOOLEAN),
 published_at
 ```
 
@@ -57,13 +59,20 @@ To load a production workflow version with its full definition:
 
 ```sql
 SELECT id, workflow_id, version, name, description, input_script,
-       output_script, test_input, queries, tests, publish_note,
+       output_script, settings, test_input, queries, tests, publish_note,
        production, published_at
 FROM workflow_versions
 WHERE workflow_id = ? AND production = TRUE
 ```
 
 > **Note:** The workflow definition fields (`input_script`, `output_script`, `queries`, etc.) are stored directly as columns on `workflow_versions` — there is no `data` column. The `queries` column is JSON containing the array of query definitions.
+
+### Pull data script
+
+`pull_data_script` is the optional `pulldata.js` stage. The workflow executor runs it in
+parallel with SQL and legacy JSON pulls. It can add values to `context`, which `output.js`
+receives as `context`. The executor provides a guarded REST client and `tokens.get(key)`;
+see the workflow component's documentation for the complete API and example.
 
 ### Workflow Query
 
@@ -103,24 +112,27 @@ JSON Schemas are a global catalog of reusable schemas that can be referenced by 
   (JSON body         │  (JavaScript/goja)  │
    or query params)  └─────────────────────┘
                               │
-                     ┌────────┴────────┐
-                     │    Step 1       │
-              ┌──────┼──────┐         │
-              ▼      ▼      ▼         │  (parallel within step)
-           Query A Query B Query C    │
-              │      │      │         │
-              └──────┼──────┘         │
-                     ├────────────────┘
-                     │    Step 2
-              ┌──────┼──────┐            (sequential between steps)
-              ▼      ▼      ▼
-           Query D Query E Query F
-              │      │      │
-              └──────┼──────┘
-                     ▼
-                     ┌─────────────────────┐
-                     │  Output Transform   │ ───▶ HTTP response
-                     │  (JavaScript/goja)  │
+                              ├──────────────────────────────┐
+                              │                              ▼
+                     ┌────────┴────────┐           ┌──────────────────┐
+                     │    Step 1       │           │ GET pullJSONURL  │  only when settings
+              ┌──────┼──────┐          │           │ (cached ~5 min)  │  has pullJSONURL;
+              ▼      ▼      ▼          │           └────────┬─────────┘  runs in parallel
+           Query A Query B Query C     │                    │            with the SQL steps
+              │      │      │          │                    │
+              └──────┼──────┘          │                    │
+                     ├─────────────────┘                    │
+                     │    Step 2                            │
+              ┌──────┼──────┐   (sequential between steps)  │
+              ▼      ▼      ▼                               │
+           Query D Query E Query F                          │
+              │      │      │                               │
+              └──────┼──────┘                               │
+              results│                                      │ pulledJSON
+                     ▼                                      │
+                     ┌─────────────────────┐                │
+                     │  Output Transform   │ ◀──────────────┘
+                     │  (JavaScript/goja)  │ ───▶ HTTP response
                      └─────────────────────┘
 ```
 
@@ -206,15 +218,211 @@ Only `:status` and `:from` are resolved; `:user_whitelist` inside the comment is
 
 ### Output Transform
 
-The output script receives two globals:
+The output script receives these globals:
 
 - `input` — the output of the input transform
 - `results` — an object keyed by query label, each value an array of row objects
+- `pulledJSON` — the document fetched from `settings.pullJSONURL`; only defined when that setting is present (see [Settings](#settings))
 
 ```javascript
 var info = results['team_info'] || [];
 var team = info.length > 0 ? info[0] : null;
 ({team: team})
+```
+
+### Dashboard Visualization Response Format
+
+Dashboard workflows return one visualization response object. `type` and `data`
+are required; `label`, `description`, `warning`, `lastupdate`, and `datalinks`
+are optional. For compatibility, `options` may be returned beside `data`; the
+dashboard treats it as `data.options` when that field is absent.
+
+```javascript
+({
+  type: 'line',
+  label: 'Pull requests created',
+  description: 'Optional text shown in the diagram help panel.',
+  warning: 'Optional warning shown above the diagram.',
+  lastupdate: 1774224000,
+  data: { /* type-specific payload */ }
+})
+```
+
+Return `({error: 'explanation'})` for an empty or unsupported selection. A
+workflow must return exactly one visualization response object. Create a
+separate workflow and dashboard-diagram entry for every visualization; array
+responses are not supported. The supported values for `type` and their
+required `data` fields are:
+
+| `type` | `data` format |
+|---|---|
+| `stats` | `metrics: [{label, value, explain?, goal?, informational?}]` |
+| `table` | `columns: string[]`, `rows: object[]`; optional `fullRepoNames`. Rows display in supplied order. A row may include `_group: string` to add a subheader before its contiguous group. Cell strings can contain line breaks. A cell can alternatively be `{lines: [{text, format?}]}`, where `format` is `emphasis`, `muted`, `success`, `warning`, or `danger`; `{knots: ["complete" | "current" | "upcoming" | {state, tooltip?}, …]}` for an inline phase-progress line with hover tooltips; or `{progress: {value, max, label?, detail?}}` for a labeled progress bar. Legacy `defaultSort` and cell `sort` properties are ignored. |
+| `line` | `labels: string[]`, `datasets: Dataset[]`; optional `options`, `summaryText`, `infoText`, `partial`, `controls` |
+| `bar` / `barChart` | `labels: string[]`, `datasets: Dataset[]`; optional `options`. A simple `items: [{label, value}]` payload is also supported. |
+| `doughnut` | `labels: string[]`, `datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]`; optional `note`, `centerValue`, `centerLabel` |
+| `scatter` | `datasets: [{label?, data: [{x, y}], ...style}]`; optional `options` |
+| `timeline` | `items: [{label, description?, date, color?}]` (or `events`); dates are ISO strings or Unix timestamps (seconds or milliseconds) |
+| `sankey` | `datasets: [{data: [{from, to, flow, count?}], color?, colorMode?, labels?, priority?, column?, minFlow?, nodeWidth?}]` |
+| `stages` | `transfers: [{from, to, hours}]`; optional `total`, `note` |
+| `stagedoughnut` | `stages: [{label, value}]`; optional `resolvedCount`, `note` |
+| `knots` | `stages: [{label, value, icon?}]` |
+| `info` | `message: string` |
+
+`Dataset` fields use the Chart.js-style names already used by existing
+workflows: `label`, `data`, `backgroundColor`, `borderColor`, `borderWidth`,
+`borderDash`, `pointStyle`, `pointRadius`, `pointHoverRadius`, `fill`,
+`tension`, `stepped`, `spanGaps`, `hidden`, `order`, `xAxisID`, and `yAxisID`.
+Cartesian `options` supports `indexAxis`, `scales`, and `plugins` (including
+legend, tooltip, title, and datalabel settings). Unknown fields are ignored.
+
+For a dashboard line diagram, each entry in `data.datasets` may optionally set
+`type` to `"line"`, `"bar"`, or `"scatter"`. Omitting `type` retains the
+normal line rendering, so existing workflow responses are unchanged. Mixed
+datasets share `data.labels`; line and bar data are value arrays aligned with
+those labels, and scatter data can use the same value arrays or `{x, y}`
+points. Set `data.options.scales.y.stacked` to `true` to stack bar datasets
+into one bar per label.
+
+```javascript
+({
+  type: 'line',
+  data: {
+    labels: ['2026-01', '2026-02', '2026-03'],
+    datasets: [
+      {label: 'Deployments', data: [12, 18, 15]},
+      {label: 'Target', type: 'bar', data: [10, 10, 10]},
+      {label: 'Incidents', type: 'scatter', data: [2, 1, 3]}
+    ]
+  }
+})
+```
+
+Line diagrams can also include a summary below the metric title, small
+contextual text above the plot, an end-of-data marker, and compact controls
+that re-run only that diagram's workflow. These fields live inside `data`:
+
+```javascript
+({
+  type: 'line',
+  data: {
+    labels: ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23'],
+    datasets: [
+      {label: 'Humans', type: 'bar', data: [320, 380, 420, 90]},
+      {label: 'AI-assisted', type: 'bar', data: [140, 210, 280, 60]},
+      {label: 'Closed', type: 'line', data: [460, 590, 730, 150]}
+    ],
+    options: {scales: {y: {stacked: true}}},
+    summaryText: 'Rejected PRs/MRs with an outcome (merged + rejected): agent 22.4% · non-agent 19.4%',
+    infoText: '4 weekly bars · first bar 2026-11-02 · last bar 2026-11-23 (in progress)',
+    partial: {index: 3, label: 'Partial'},
+    controls: [
+      {
+        label: 'Range', param: 'range', selected: input.range || 'all',
+        options: [
+          {label: '1M', value: '1m'}, {label: '6M', value: '6m'},
+          {label: '1Y', value: '1y'}, {label: 'All', value: 'all'}
+        ]
+      },
+      {
+        label: 'Each bar', param: 'granularity', selected: input.granularity || 'week',
+        options: [
+          {label: 'Day', value: 'day'}, {label: 'Week', value: 'week'}, {label: 'Month', value: 'month'}
+        ]
+      }
+    ]
+  }
+})
+```
+
+`summaryText` is optional plain text displayed below the metric title and above
+the controls or plot. `infoText` is optional plain text displayed in the
+controls row above the plot. `partial` is optional. Its `index` is the zero-based `data.labels` position;
+when omitted, the marker is placed at the final label. It accepts optional
+`label`, `color`, and `lineStyle` (`"solid"`, `"dashed"`, or `"dotted"`). Each
+control requires a `label`, request `param`, and `options` array. Selecting an
+option POSTs its value as that parameter to the same workflow endpoint; the
+output script should use `input[param]` and return the chosen value as
+`selected` on the matching control.
+
+### Doughnut center value
+
+Doughnut diagrams can show a value in their center. Set `centerValue` to a
+string or number; `centerLabel` is optional text shown below it. Both fields
+live inside `data` and are omitted by default, preserving existing diagrams.
+
+```javascript
+({
+  type: 'doughnut',
+  data: {
+    labels: ['Passed', 'Failed'],
+    datasets: [{data: [84, 16], backgroundColor: ['#3E8635', '#A30000']}],
+    centerValue: '84%',
+    centerLabel: 'First-time pass rate'
+  }
+})
+```
+
+### Settings
+
+`settings` holds a JSON object stored with the workflow, its drafts, and every published version (and in export bundles). The VS Code editor shows it as `settings.json` next to `input.js` and `output.js`. Empty or missing settings mean no settings. Supported keys:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `pullJSONURL` | string (http/https URL), optional | Fetched with `GET` after the input transform, in parallel with the SQL steps. The decoded document is passed to the output transform as `pulledJSON`. |
+| `pullJSONBearerToken` | string, optional | Sent as `Authorization: Bearer <value>` when fetching `pullJSONURL`. A value beginning with `@`, such as `@service-token`, resolves an admin-managed workflow token from the configuration database; any other value is used literally. |
+
+SQL queries are unaffected: a workflow can use `pullJSONURL`, SQL queries, or both.
+
+Fetching rules:
+
+- Responses are cached per URL for about **5 minutes**, so several metrics on the same dashboard share one fetch. Concurrent runs that need the same URL wait for a single in-flight request. Failed fetches are not cached.
+- Each run decodes its own copy of the cached document, so an output script that modifies `pulledJSON` doesn't affect other runs.
+- The response must be valid JSON with a 2xx status, at most 20 MiB, and arrive within 20 seconds. Otherwise the run fails with a `pull_json` error.
+- The URL is subject to the same outbound address rules as other user-supplied endpoints: link-local, multicast and unspecified addresses are always refused, and private or loopback addresses are reachable unless `DEVLAKE_BLOCK_PRIVATE_ENDPOINTS=true` (default `false`).
+- The test response includes a `pull_json` stage with the fetched document.
+
+Create, update, draft and import requests reject `settings` that aren't a JSON object or whose `pullJSONURL` isn't an http(s) URL. Unknown keys are ignored.
+
+Notes:
+
+- `pulledJSON` is only available to the output transform. It isn't visible to the input transform or as an SQL named parameter.
+- The URL is static; it can't contain values from the request. To filter per team or repository, do it in `output.js` using `input`.
+- A literal `pullJSONBearerToken` is stored in the workflow definition and should only be used when that definition is appropriately restricted. Prefer an `@token-key` reference: admins manage its value in **Administration → Tokens**, and the value is never returned by an API response.
+- Test cases call the real URL, so tests that depend on it fail if the endpoint is unavailable.
+
+#### Example
+
+A metric that combines a published JSON document with DevLake data. `settings.json`:
+
+```json
+{
+  "pullJSONURL": "https://example.com/system-dashboards/targets.json"
+}
+```
+
+Suppose the URL returns `{"targets": {"org/repo-a": 24, "org/repo-b": 48}}`. Then `output.js` can compare each repository's median cycle time from SQL against its target:
+
+```javascript
+var targets = (pulledJSON && pulledJSON.targets) || {};
+var rows = results.cycle_times || [];
+var out = [];
+for (var i = 0; i < rows.length; i++) {
+  var target = targets[rows[i].repo];
+  out.push({
+    repo: rows[i].repo,
+    median_hours: rows[i].median_hours,
+    target_hours: target === undefined ? null : target,
+    on_target: target === undefined ? null : rows[i].median_hours <= target
+  });
+}
+({type: 'table', data: {columns: ['repo', 'median_hours', 'target_hours', 'on_target'], rows: out}})
+```
+
+A workflow can also have no SQL queries at all and just reshape the pulled document:
+
+```javascript
+({type: 'stats', data: {metrics: [{label: 'Open incidents', value: pulledJSON.open}]}})
 ```
 
 ### Console
@@ -361,7 +569,7 @@ Promoting workflow versions and updating existing team dashboards changes enviro
 GET /api/v1/workflows/{id}/export
 ```
 
-Returns a JSON bundle containing the complete workflow definition, its stored procedures, referenced JSON schemas, and version history. All internal IDs are stripped so the bundle is portable across environments.
+Returns a JSON bundle containing the complete workflow definition, its stored procedures, referenced JSON schemas, and version history. Database IDs are stripped so the bundle is portable across environments; schema IDs are replaced with bundle-local references used by workflow test cases.
 
 Response `200`:
 ```json
@@ -373,6 +581,7 @@ Response `200`:
     "description": "Returns entity counts",
     "input_script": "({min_count: parseInt(input.min_count) || 0})",
     "output_script": "({summary: results.entity_counts})",
+    "settings": "{\"pullJSONURL\": \"https://example.com/data.json\"}",
     "test_input": "{\"min_count\": 0}",
     "tests": [
       {
@@ -396,6 +605,7 @@ Response `200`:
   ],
   "json_schemas": [
     {
+      "id": 1,
       "name": "config-summary-output",
       "description": "Validates config-summary output",
       "json_schema": "{\"type\":\"object\",\"required\":[\"summary\"]}"
@@ -408,6 +618,14 @@ Response `200`:
 The `Content-Disposition` header is set to suggest a filename based on the workflow name.
 
 Response `404`: workflow not found.
+
+### Backup all workflows
+
+```
+GET /api/v1/workflows/export
+```
+
+Downloads a `workflows-backup.zip` archive with one self-contained JSON export bundle for every workflow, including archived workflows. This endpoint is admin-only and is intended for backups; it does not accept uploads.
 
 ### Import
 
@@ -499,12 +717,15 @@ POST /api/v1/workflows
   "description": "...",
   "input_script": "({});",
   "output_script": "(results);",
+  "settings": "{\"pullJSONURL\": \"https://example.com/data.json\"}",
   "test_input": "{}",
   "queries": [
     {"sort_order": 0, "label": "data", "sql_text": "CALL my_procedure(:param1)"}
   ]
 }
 ```
+
+`settings` is optional and holds the `settings.json` text as a string (see [Settings](#settings)). Requests with invalid settings return `400`.
 
 Response `201`: the created workflow object with `version: 0`.
 
@@ -565,6 +786,7 @@ Response `200`:
     {"stage": "input_script", "output": {"team_id": "my-team"}},
     {"stage": "query:0:team_info", "output": [{"id": "my-team", "name": "My Team"}]},
     {"stage": "query:0:team_sources", "output": [{"id": "src-1", "type": "gitrepos"}]},
+    {"stage": "pull_json", "output": {"targets": {"org/repo-a": 24}}},
     {"stage": "output_script", "output": {"team": {"id": "my-team", "name": "My Team"}}}
   ],
   "output": {"team": {"id": "my-team", "name": "My Team"}},
@@ -575,6 +797,8 @@ Response `200`:
 ```
 
 If a stage fails, its entry includes an `error` field and execution stops. The top-level `error` field summarizes which stage failed.
+
+The `pull_json` stage only appears when `settings` has a `pullJSONURL`; its `output` is the fetched document. A `settings` stage with an `error` appears when the stored settings can't be parsed.
 
 ### Run single stage
 
@@ -655,6 +879,14 @@ GET /api/v1/workflows/{id}/export
 
 Returns a self-contained JSON bundle. See [Export / Import](#export--import) above.
 
+### Backup workflows
+
+```
+GET /api/v1/workflows/export
+```
+
+Downloads a ZIP backup containing one JSON export bundle per workflow, including archived workflows. This admin-only endpoint is download-only.
+
 ### Import workflow
 
 ```
@@ -706,9 +938,15 @@ Releases the lock if held by the given session. Returns `200 {"ok": true}`.
 ```
 GET  /workflows/staging/{name}?param1=value1&param2=value2
 POST /workflows/staging/{name}   (JSON body)
+GET  /api/workflows/staging/{name}?param1=value1&param2=value2
+POST /api/workflows/staging/{name}   (JSON body)
 ```
 
-Requires authentication and enforces the caller's data scope. Only published workflows (`version > 0`) are served. Executes the workflow locally in the dashboard process.
+Requires dashboard authentication. Only published workflows (`version > 0`) are served. Executes the workflow locally in the dashboard process.
+
+The `/api/workflows/staging/{name}` form is an alias for external clients when the dashboard is served behind a reverse proxy on the `/api` path prefix. It has the same behavior and also supports `/{version}` after the workflow name. It is protected by the dashboard's application authentication and returns permissive CORS headers.
+
+Regular users must request a repository, project, or Jira scope they may access. The exception is a workflow configured on the `system-fullsend` dashboard: an authenticated user may request it with both the `systems` and `org` parameters, since that dashboard intentionally shows system-level data.
 
 - **GET**: query parameters are passed as the input object (single values as strings, repeated keys as arrays).
 - **POST**: the JSON body is passed as the input object.
@@ -726,7 +964,7 @@ GET  /workflows/production/{name}?param1=value1&param2=value2
 POST /workflows/production/{name}   (JSON body)
 ```
 
-Requires authentication and enforces the caller's data scope. Proxies the request to the workflow execution service (`WORKFLOW_EXEC_URL`). The upstream path is `/workflows/{name}`.
+Requires dashboard authentication. Proxies the request to the cluster-internal workflow execution service (`WORKFLOW_EXEC_URL`). The upstream path is `/workflows/{name}`. The same repository/project scope rules and the `system-fullsend` exception described for staging apply before the request is proxied.
 
 Response codes and format are determined by the upstream service.
 

@@ -26,10 +26,11 @@ function formatValue(value: string | number): string | number {
 
 export function StatsGrid({ data }: { data: StatsData }) {
   const metrics = data.metrics || []
+  const hasExplanations = metrics.some(metric => !!metric.explain)
   if (metrics.length === 0) return null
 
   return (
-    <div className="stats-grid">
+    <div className={`stats-grid stats-grid--count-${metrics.length}${hasExplanations ? ' stats-grid--has-explanations' : ''}`}>
       {metrics.map((metric, i) => {
         const displayValue = formatValue(metric.value)
         let goalHtml = ''
@@ -58,7 +59,7 @@ export function StatsGrid({ data }: { data: StatsData }) {
         return (
           <div className="stat-card" key={i}>
             <div className="stat-value">{displayValue}</div>
-            <div className="stat-label">{metric.label}</div>
+            <div className="stat-label" title={metric.label}>{metric.label}</div>
             {metric.explain && (
               <div
                 className="stat-explain"

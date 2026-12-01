@@ -102,11 +102,15 @@ export class WorkflowResultPanel {
     if (stageName === undefined || stageName !== msg.stageName) {
       return;
     }
+    if (!isRerunnable(stageName)) {
+      return;
+    }
 
     const wf = this.workflow;
 
     const inputStageOutput =
       this.results.find((r) => r.stage === "input_script")?.output ?? {};
+    const pulledJSON = this.results.find((r) => r.stage === "pull_json")?.output;
     const queryResults: Record<string, unknown> = {};
     for (const r of this.results) {
       if (r.stage.startsWith("query:") && r.output) {
@@ -133,7 +137,10 @@ export class WorkflowResultPanel {
       req = {
         type: "js",
         script: wf.output_script || "",
-        globals: { input: inputStageOutput, results: queryResults },
+        globals:
+          pulledJSON === undefined
+            ? { input: inputStageOutput, results: queryResults }
+            : { input: inputStageOutput, results: queryResults, pulledJSON },
       };
     } else {
       const parts = stageName.split(":");
@@ -200,6 +207,10 @@ export class WorkflowResultPanel {
         tabLabels.push("Input Transform");
       } else if (r.stage === "output_script") {
         tabLabels.push("Output Transform");
+      } else if (r.stage === "pull_json") {
+        tabLabels.push("Pulled JSON");
+      } else if (r.stage === "settings") {
+        tabLabels.push("Settings");
       } else {
         tabLabels.push(r.stage.replace("query:", "SQL: "));
       }
@@ -213,7 +224,7 @@ export class WorkflowResultPanel {
         const activeClass = i === 0 ? " active" : "";
         const errorClass = isError ? " error" : "";
         const consoleStyle = isConsole ? ' style="margin-left:auto"' : "";
-        const rerunBtn = !isConsole
+        const rerunBtn = !isConsole && isRerunnable(stages[i]?.stage || "")
           ? ` <span class="rerun" title="Re-run ${escHtml(label)}" data-rerun-idx="${i}" data-stage="${escHtml(stages[i]?.stage || "")}">&#8635;</span>`
           : "";
         return `<button class="tab${activeClass}${errorClass}" data-idx="${i}"${consoleStyle}>${escHtml(label)}${rerunBtn}</button>`;
@@ -446,4 +457,9 @@ function jsonPretty(val: unknown): string {
   } catch {
     return String(val);
   }
+}
+
+// pull_json and settings are pipeline steps, not scripts the panel can re-run.
+function isRerunnable(stage: string): boolean {
+  return stage !== "pull_json" && stage !== "settings";
 }

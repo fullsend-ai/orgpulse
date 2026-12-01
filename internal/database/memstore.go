@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,8 @@ type MemStore struct {
 	apiKeys      map[int64]APIKeyInfo
 	apiKeyHashes map[int64]string
 	apiKeySeq    int64
+
+	workflowTokens map[string]WorkflowToken
 }
 
 func NewMemStore() *MemStore {
@@ -95,6 +98,7 @@ func (s *MemStore) init() {
 	s.apiKeys = make(map[int64]APIKeyInfo)
 	s.apiKeyHashes = make(map[int64]string)
 	s.apiKeySeq = 0
+	s.workflowTokens = make(map[string]WorkflowToken)
 }
 
 func (s *MemStore) ClearConfig(_ context.Context) error {
@@ -1047,17 +1051,19 @@ func (s *MemStore) PublishWorkflow(_ context.Context, id int64, publishNote stri
 	}
 	s.workflows[id] = pub
 	ver := WorkflowVersionRow{
-		WorkflowID:   id,
-		Version:      pub.Version,
-		Name:         pub.Name,
-		Description:  pub.Description,
-		InputScript:  pub.InputScript,
-		OutputScript: pub.OutputScript,
-		TestInput:    pub.TestInput,
-		Tests:        pub.Tests,
-		Queries:      pub.Queries,
-		PublishNote:  publishNote,
-		PublishedAt:  pub.UpdatedAt,
+		WorkflowID:     id,
+		Version:        pub.Version,
+		Name:           pub.Name,
+		Description:    pub.Description,
+		InputScript:    pub.InputScript,
+		PullDataScript: pub.PullDataScript,
+		OutputScript:   pub.OutputScript,
+		Settings:       pub.Settings,
+		TestInput:      pub.TestInput,
+		Tests:          pub.Tests,
+		Queries:        pub.Queries,
+		PublishNote:    publishNote,
+		PublishedAt:    pub.UpdatedAt,
 	}
 	s.workflowVersions[id] = append(s.workflowVersions[id], ver)
 	return &pub, nil
@@ -1113,7 +1119,7 @@ func (s *MemStore) GetWorkflowByNameAndVersion(_ context.Context, name string, v
 				if v.Version == version {
 					return &WorkflowRow{
 						ID: wfID, Name: v.Name, Description: v.Description,
-						InputScript: v.InputScript, OutputScript: v.OutputScript,
+						InputScript: v.InputScript, PullDataScript: v.PullDataScript, OutputScript: v.OutputScript, Settings: v.Settings,
 						TestInput: v.TestInput, Version: v.Version, Queries: v.Queries,
 					}, nil
 				}
@@ -1133,7 +1139,7 @@ func (s *MemStore) GetProductionWorkflowByName(_ context.Context, name string) (
 				if v.Production {
 					return &WorkflowRow{
 						ID: wfID, Name: v.Name, Description: v.Description,
-						InputScript: v.InputScript, OutputScript: v.OutputScript,
+						InputScript: v.InputScript, PullDataScript: v.PullDataScript, OutputScript: v.OutputScript, Settings: v.Settings,
 						TestInput: v.TestInput, Version: v.Version, Queries: v.Queries,
 					}, nil
 				}
@@ -1183,6 +1189,69 @@ func (s *MemStore) DeleteWorkflow(_ context.Context, id int64) error {
 	}
 	delete(s.workflows, id)
 	return nil
+}
+
+// --- Workflow tokens ---
+
+func (s *MemStore) ListWorkflowTokens(_ context.Context) ([]WorkflowToken, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]WorkflowToken, 0, len(s.workflowTokens))
+	for _, token := range s.workflowTokens {
+		token.Value = ""
+		out = append(out, token)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
+}
+
+func (s *MemStore) CreateWorkflowToken(_ context.Context, input WorkflowToken) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.workflowTokens[input.Key]; ok {
+		return ErrDuplicateName
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	input.CreatedAt = now
+	input.UpdatedAt = now
+	s.workflowTokens[input.Key] = input
+	return nil
+}
+
+func (s *MemStore) UpdateWorkflowToken(_ context.Context, key string, input WorkflowToken) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, ok := s.workflowTokens[key]
+	if !ok {
+		return ErrNotFound
+	}
+	existing.Description = input.Description
+	if input.Value != "" {
+		existing.Value = input.Value
+	}
+	existing.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	s.workflowTokens[key] = existing
+	return nil
+}
+
+func (s *MemStore) DeleteWorkflowToken(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.workflowTokens[key]; !ok {
+		return ErrNotFound
+	}
+	delete(s.workflowTokens, key)
+	return nil
+}
+
+func (s *MemStore) ResolveWorkflowToken(_ context.Context, key string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	token, ok := s.workflowTokens[key]
+	if !ok {
+		return "", ErrNotFound
+	}
+	return token.Value, nil
 }
 
 // --- Lookups ---

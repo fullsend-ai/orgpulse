@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -20,11 +21,66 @@ import (
 var namedParamRe = regexp.MustCompile(`:([a-zA-Z_]\w*)`)
 
 type WorkflowExecutor struct {
-	dataDB *sql.DB
+	dataDB               *sql.DB
+	puller               *jsonPuller
+	tokenStore           database.WorkflowTokenStore
+	allowPrivatePullJSON bool
 }
 
-func NewWorkflowExecutor(dataDB *sql.DB) *WorkflowExecutor {
-	return &WorkflowExecutor{dataDB: dataDB}
+func NewWorkflowExecutor(dataDB *sql.DB, tokenStore ...database.WorkflowTokenStore) *WorkflowExecutor {
+	exec := &WorkflowExecutor{dataDB: dataDB, puller: newJSONPuller(false)}
+	if len(tokenStore) > 0 {
+		exec.tokenStore = tokenStore[0]
+	}
+	return exec
+}
+
+// AllowPrivatePullJSON lets settings.pullJSONURL resolve to private or
+// loopback addresses (allowed unless DEVLAKE_BLOCK_PRIVATE_ENDPOINTS is set).
+func (e *WorkflowExecutor) AllowPrivatePullJSON(allow bool) {
+	e.allowPrivatePullJSON = allow
+	e.puller = newJSONPuller(allow)
+}
+
+type pullJSONResult struct {
+	data any
+	err  error
+}
+
+// startPullJSON fetches settings.pullJSONURL concurrently with the SQL stages.
+// It returns nil when the workflow has no URL configured.
+func (e *WorkflowExecutor) startPullJSON(ctx context.Context, settings WorkflowSettings) <-chan pullJSONResult {
+	if settings.PullJSONURL == "" {
+		return nil
+	}
+	if e.puller == nil {
+		e.puller = newJSONPuller(false)
+	}
+	ch := make(chan pullJSONResult, 1)
+	go func() {
+		bearerToken, err := e.resolvePullJSONBearerToken(ctx, settings.PullJSONBearerToken)
+		if err != nil {
+			ch <- pullJSONResult{err: err}
+			return
+		}
+		data, err := e.puller.Pull(ctx, settings.PullJSONURL, bearerToken)
+		ch <- pullJSONResult{data: data, err: err}
+	}()
+	return ch
+}
+
+func (e *WorkflowExecutor) resolvePullJSONBearerToken(ctx context.Context, value string) (string, error) {
+	if value == "" || !strings.HasPrefix(value, "@") {
+		return value, nil
+	}
+	if e.tokenStore == nil {
+		return "", errors.New("workflow token store is not configured")
+	}
+	token, err := e.tokenStore.ResolveWorkflowToken(ctx, strings.TrimPrefix(value, "@"))
+	if err != nil {
+		return "", fmt.Errorf("resolve workflow token: %w", err)
+	}
+	return token, nil
 }
 
 type LogEntry struct {
@@ -57,6 +113,13 @@ func (e *WorkflowExecutor) Execute(ctx context.Context, wf *database.WorkflowRow
 		allLogs = append(allLogs, logs...)
 	}
 
+	settings, err := ParseWorkflowSettings(wf.Settings)
+	if err != nil {
+		result.Stages = append(result.Stages, StageResult{Stage: "settings", Error: err.Error()})
+		result.Error = fmt.Sprintf("settings: %v", err)
+		return result
+	}
+
 	// Stage 1: input transformation
 	jsRes, err := runJS(wf.InputScript, map[string]any{"input": input})
 	tagLogs(jsRes.logs, "input_script")
@@ -72,6 +135,9 @@ func (e *WorkflowExecutor) Execute(ctx context.Context, wf *database.WorkflowRow
 	if !ok {
 		inputMap = map[string]any{}
 	}
+
+	pullCh := e.startPullJSON(ctx, settings)
+	pullDataCh := e.startPullData(ctx, wf.PullDataScript, inputMap)
 
 	// Stage 2: SQL queries grouped by stage (sequential stages, parallel within)
 	type queryResult struct {
@@ -157,6 +223,35 @@ func (e *WorkflowExecutor) Execute(ctx context.Context, wf *database.WorkflowRow
 	outputInput := map[string]any{
 		"input":   jsRes.output,
 		"results": queryOutputs,
+	}
+	if pullCh != nil {
+		pulled := <-pullCh
+		sr := StageResult{Stage: "pull_json"}
+		if pulled.err != nil {
+			sr.Error = pulled.err.Error()
+			result.Stages = append(result.Stages, sr)
+			result.Error = fmt.Sprintf("pull_json: %v", pulled.err)
+			result.Logs = allLogs
+			return result
+		}
+		sr.Output = pulled.data
+		result.Stages = append(result.Stages, sr)
+		outputInput["pulledJSON"] = pulled.data
+	}
+	if pullDataCh != nil {
+		pulled := <-pullDataCh
+		tagLogs(pulled.logs, "pull_data")
+		sr := StageResult{Stage: "pull_data"}
+		if pulled.err != nil {
+			sr.Error = pulled.err.Error()
+			result.Stages = append(result.Stages, sr)
+			result.Error = fmt.Sprintf("pull_data: %v", pulled.err)
+			result.Logs = allLogs
+			return result
+		}
+		sr.Output = pulled.context
+		result.Stages = append(result.Stages, sr)
+		outputInput["context"] = pulled.context
 	}
 	outRes, err := runJS(wf.OutputScript, outputInput)
 	tagLogs(outRes.logs, "output_script")

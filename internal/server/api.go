@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -162,6 +163,7 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("POST /api/v1/workflows/{id}/archive", admin(workflowArchiveHandler(store)))
 	mux.Handle("POST /api/v1/workflows/{id}/unarchive", admin(workflowUnarchiveHandler(store)))
 	mux.Handle("GET /api/v1/workflows/{id}/export", admin(workflowExportHandler(store)))
+	mux.Handle("GET /api/v1/workflows/export", admin(workflowBackupHandler(store)))
 	mux.Handle("POST /api/v1/workflows/import", admin(workflowImportHandler(store)))
 	mux.Handle("POST /api/v1/workflows/{id}/lock", admin(workflowLockHandler(lockMgr)))
 	mux.Handle("DELETE /api/v1/workflows/{id}/lock", admin(workflowUnlockHandler(lockMgr)))
@@ -171,10 +173,16 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 		mux.Handle("POST /api/v1/workflows/{id}/test", admin(workflowTestHandler(store, workflowExec)))
 		mux.Handle("POST /api/v1/workflows/{id}/run-tests", admin(workflowRunTestsHandler(store, workflowExec)))
 		mux.Handle("POST /api/v1/workflows/run-stage", admin(workflowRunStageHandler(workflowExec)))
-		mux.Handle("GET /workflows/staging/{name}", auth(workflowLiveHandler(store, workflowExec, az)))
-		mux.Handle("POST /workflows/staging/{name}", auth(workflowLiveHandler(store, workflowExec, az)))
-		mux.Handle("GET /workflows/staging/{name}/{version}", auth(workflowLiveVersionHandler(store, workflowExec, az)))
-		mux.Handle("POST /workflows/staging/{name}/{version}", auth(workflowLiveVersionHandler(store, workflowExec, az)))
+		workflowLive := auth(workflowLiveHandler(store, workflowExec, az))
+		workflowLiveVersion := auth(workflowLiveVersionHandler(store, workflowExec, az))
+		for _, path := range []string{"/workflows/staging/{name}", "/api/workflows/staging/{name}"} {
+			mux.Handle("GET "+path, workflowLive)
+			mux.Handle("POST "+path, workflowLive)
+		}
+		for _, path := range []string{"/workflows/staging/{name}/{version}", "/api/workflows/staging/{name}/{version}"} {
+			mux.Handle("GET "+path, workflowLiveVersion)
+			mux.Handle("POST "+path, workflowLiveVersion)
+		}
 	}
 
 	mux.Handle("GET /api/v1/keys", admin(keysListHandler(store)))
@@ -213,6 +221,10 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("GET /api/v1/personal-tokens", auth(personalTokensGetHandler(store)))
 	mux.Handle("PUT /api/v1/personal-tokens/{plugin}", auth(personalTokenPutHandler(store, opts.outbound)))
 	mux.Handle("DELETE /api/v1/personal-tokens/{plugin}", auth(personalTokenDeleteHandler(store)))
+	mux.Handle("GET /api/v1/workflow-tokens", admin(workflowTokenListHandler(store)))
+	mux.Handle("POST /api/v1/workflow-tokens", admin(workflowTokenCreateHandler(store)))
+	mux.Handle("PUT /api/v1/workflow-tokens/{key}", admin(workflowTokenUpdateHandler(store)))
+	mux.Handle("DELETE /api/v1/workflow-tokens/{key}", admin(workflowTokenDeleteHandler(store)))
 
 	mux.Handle("POST /api/v1/onboard", auth(onboardHandler(store, devlakeSvc)))
 	mux.Handle("POST /api/v1/offboard", auth(offboardHandler(store, devlakeSvc)))
@@ -403,7 +415,11 @@ func dashboardCreateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusBadRequest, "owner_type, owner_id, dashboard_id, type, and title are required")
 			return
 		}
-		if msg := validateDiagramParams(input.Diagrams); msg != "" {
+		if msg := validateDashboardDiagrams(input.Type, input.Diagrams); msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		if msg := validateDashboardConfig(input.Type, input.Config); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
@@ -412,7 +428,12 @@ func dashboardCreateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
-		if input.OwnerType == "team" {
+		if input.OwnerType == "system" {
+			if !ident.IsAdmin {
+				writeError(w, http.StatusForbidden, "admin access required")
+				return
+			}
+		} else if input.OwnerType == "team" {
 			if !isTeamManagerOrAdmin(r.Context(), store, ident, input.OwnerID) {
 				writeError(w, http.StatusForbidden, "admin or team manager access required")
 				return
@@ -457,7 +478,12 @@ func dashboardUpdateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		if existing.OwnerType == "team" {
+		if existing.OwnerType == "system" {
+			if !ident.IsAdmin {
+				writeError(w, http.StatusForbidden, "admin access required")
+				return
+			}
+		} else if existing.OwnerType == "team" {
 			if !isTeamManagerOrAdmin(r.Context(), store, ident, existing.OwnerID) {
 				writeError(w, http.StatusForbidden, "admin or team manager access required")
 				return
@@ -472,7 +498,11 @@ func dashboardUpdateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if msg := validateDiagramParams(input.Diagrams); msg != "" {
+		if msg := validateDashboardDiagrams(input.Type, input.Diagrams); msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		if msg := validateDashboardConfig(input.Type, input.Config); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
@@ -491,6 +521,12 @@ func dashboardUpdateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 
 func validateDiagramParams(diagrams []database.DiagramRow) string {
 	for _, d := range diagrams {
+		if d.Type == "divider" {
+			if strings.TrimSpace(d.Text) == "" {
+				return fmt.Sprintf("divider at position %d: text is required", d.Position)
+			}
+			continue
+		}
 		p := bytes.TrimSpace(d.Params)
 		if len(p) == 0 || string(p) == "null" {
 			continue
@@ -498,6 +534,40 @@ func validateDiagramParams(diagrams []database.DiagramRow) string {
 		if p[0] != '{' {
 			return fmt.Sprintf("diagram at position %d: params must be a JSON object", d.Position)
 		}
+	}
+	return ""
+}
+
+func validateDashboardDiagrams(dashboardType string, diagrams []database.DiagramRow) string {
+	if dashboardType == "external" && len(diagrams) > 0 {
+		return "external dashboards cannot have diagrams"
+	}
+	return validateDiagramParams(diagrams)
+}
+
+func validateDashboardConfig(dashboardType string, config json.RawMessage) string {
+	config = bytes.TrimSpace(config)
+	if len(config) == 0 || bytes.Equal(config, []byte("null")) {
+		if dashboardType == "external" {
+			return "external dashboard config.url is required"
+		}
+		return ""
+	}
+	if !json.Valid(config) {
+		return "config must be valid JSON"
+	}
+	if dashboardType != "external" {
+		return ""
+	}
+	var external struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(config, &external); err != nil {
+		return "external dashboard config must be an object"
+	}
+	parsed, err := url.ParseRequestURI(strings.TrimSpace(external.URL))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "external dashboard config.url must be an absolute HTTP(S) URL"
 	}
 	return ""
 }
@@ -523,7 +593,12 @@ func dashboardDeleteTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		if existing.OwnerType == "team" {
+		if existing.OwnerType == "system" {
+			if !ident.IsAdmin {
+				writeError(w, http.StatusForbidden, "admin access required")
+				return
+			}
+		} else if existing.OwnerType == "team" {
 			if !isTeamManagerOrAdmin(r.Context(), store, ident, existing.OwnerID) {
 				writeError(w, http.StatusForbidden, "admin or team manager access required")
 				return
@@ -1264,6 +1339,125 @@ func personalTokenDeleteHandler(store database.ConfigStore) http.HandlerFunc {
 		prefix := "personal_" + plugin + "_"
 		for _, suffix := range []string{"token", "endpoint", "expiry", "username"} {
 			_ = store.DeleteEntityConfigKey(ctx, "user", ident.Email, prefix+suffix)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// --------------- Workflow token handlers ---------------
+
+func workflowTokenStore(store database.ConfigStore) (database.WorkflowTokenStore, error) {
+	tokens, ok := store.(database.WorkflowTokenStore)
+	if !ok {
+		return nil, errors.New("workflow token storage is unavailable")
+	}
+	return tokens, nil
+}
+
+func workflowTokenListHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tokens, err := workflowTokenStore(store)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		items, err := tokens.ListWorkflowTokens(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		if items == nil {
+			items = []database.WorkflowToken{}
+		}
+		writeJSON(w, http.StatusOK, items)
+	}
+}
+
+type workflowTokenInput struct {
+	Key         string `json:"key"`
+	Description string `json:"description"`
+	Token       string `json:"token"`
+}
+
+func workflowTokenCreateHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input workflowTokenInput
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		input.Key = strings.TrimSpace(input.Key)
+		if !workflowTokenKeyRe.MatchString(input.Key) || input.Token == "" {
+			writeError(w, http.StatusBadRequest, "key must contain only letters, numbers, _ or -, and token is required")
+			return
+		}
+		tokens, err := workflowTokenStore(store)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		err = tokens.CreateWorkflowToken(r.Context(), database.WorkflowToken{Key: input.Key, Description: strings.TrimSpace(input.Description), Value: input.Token})
+		if errors.Is(err, database.ErrDuplicateName) {
+			writeError(w, http.StatusConflict, "workflow token already exists")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save workflow token")
+			return
+		}
+		writeJSON(w, http.StatusCreated, database.WorkflowToken{Key: input.Key, Description: strings.TrimSpace(input.Description)})
+	}
+}
+
+func workflowTokenUpdateHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := r.PathValue("key")
+		if !workflowTokenKeyRe.MatchString(key) {
+			writeError(w, http.StatusBadRequest, "invalid workflow token key")
+			return
+		}
+		var input workflowTokenInput
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		tokens, err := workflowTokenStore(store)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		err = tokens.UpdateWorkflowToken(r.Context(), key, database.WorkflowToken{Description: strings.TrimSpace(input.Description), Value: input.Token})
+		if errors.Is(err, database.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "workflow token not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to update workflow token")
+			return
+		}
+		writeJSON(w, http.StatusOK, database.WorkflowToken{Key: key, Description: strings.TrimSpace(input.Description)})
+	}
+}
+
+func workflowTokenDeleteHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := r.PathValue("key")
+		if !workflowTokenKeyRe.MatchString(key) {
+			writeError(w, http.StatusBadRequest, "invalid workflow token key")
+			return
+		}
+		tokens, err := workflowTokenStore(store)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := tokens.DeleteWorkflowToken(r.Context(), key); err != nil {
+			if errors.Is(err, database.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "workflow token not found")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "failed to delete workflow token")
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -4253,6 +4447,10 @@ func workflowCreateHandler(store database.ConfigStore) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "name is required")
 			return
 		}
+		if _, err := ParseWorkflowSettings(input.Settings); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		autoID, err := store.CreateWorkflow(r.Context(), input)
 		if err != nil {
 			if errors.Is(err, database.ErrDuplicateName) {
@@ -4296,6 +4494,10 @@ func workflowUpdateHandler(store database.ConfigStore) http.HandlerFunc {
 		}
 		input, err := decodeBody[database.WorkflowRow](r)
 		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if _, err := ParseWorkflowSettings(input.Settings); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -4357,6 +4559,10 @@ func workflowDraftHandler(store database.ConfigStore) http.HandlerFunc {
 		}
 		input, err := decodeBody[database.WorkflowRow](r)
 		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if _, err := ParseWorkflowSettings(input.Settings); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -4701,7 +4907,7 @@ func workflowLiveHandler(store database.ConfigStore, exec *WorkflowExecutor, az 
 		}
 
 		ident, _ := identityFromContext(r.Context())
-		if err := authorizeMetricInput(r.Context(), az, ident, input); err != nil {
+		if err := authorizeMetricInput(r.Context(), az, ident, input, name); err != nil {
 			writeMetricError(w, err)
 			return
 		}
@@ -4763,7 +4969,7 @@ func workflowLiveVersionHandler(store database.ConfigStore, exec *WorkflowExecut
 		}
 
 		ident, _ := identityFromContext(r.Context())
-		if err := authorizeMetricInput(r.Context(), az, ident, input); err != nil {
+		if err := authorizeMetricInput(r.Context(), az, ident, input, name); err != nil {
 			writeMetricError(w, err)
 			return
 		}
@@ -4799,92 +5005,186 @@ func workflowExportHandler(store database.ConfigStore) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid workflow id")
 			return
 		}
-		wf, err := store.GetWorkflowRow(r.Context(), id)
+		bundle, name, err := workflowBundle(r.Context(), store, id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "database error")
 			return
 		}
-		if wf == nil {
+		if bundle == nil {
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
 
-		procs, err := store.ListStoredProcedureRows(r.Context(), id)
+		w.Header().Set("Content-Disposition",
+			fmt.Sprintf("attachment; filename=%q", name+".json"))
+		writeJSON(w, http.StatusOK, bundle)
+	}
+}
+
+func workflowBackupHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		workflows, err := store.ListWorkflowRows(r.Context())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "database error")
 			return
 		}
 
-		schemaIDs := make(map[int64]bool)
-		for _, tc := range wf.Tests {
-			if tc.SchemaID > 0 {
-				schemaIDs[tc.SchemaID] = true
-			}
-		}
-
-		var schemas []database.JsonSchemaRow
-		for sid := range schemaIDs {
-			row, err := store.GetJsonSchemaRow(r.Context(), sid)
+		var data bytes.Buffer
+		archive := zip.NewWriter(&data)
+		usedNames := make(map[string]bool, len(workflows))
+		for _, workflow := range workflows {
+			bundle, name, err := workflowBundle(r.Context(), store, workflow.ID)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "database error")
 				return
 			}
-			if row != nil {
-				schemas = append(schemas, *row)
+			if bundle == nil {
+				continue
+			}
+			filename := workflowBackupFilename(name, workflow.ID, usedNames)
+			entry, err := archive.Create(filename)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to create backup")
+				return
+			}
+			if err := json.NewEncoder(entry).Encode(bundle); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to create backup")
+				return
 			}
 		}
-
-		versions, err := store.ListWorkflowVersions(r.Context(), id)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "database error")
+		if err := archive.Close(); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create backup")
 			return
 		}
 
-		for i := range procs {
-			procs[i].ID = 0
-			procs[i].WorkflowID = 0
-			procs[i].CreatedAt = ""
-			procs[i].UpdatedAt = ""
-		}
-		for i := range schemas {
-			schemas[i].ID = 0
-			schemas[i].CreatedAt = ""
-			schemas[i].UpdatedAt = ""
-		}
-		for i := range versions {
-			versions[i].ID = 0
-			versions[i].WorkflowID = 0
-		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", "attachment; filename=workflows-backup.zip")
+		_, _ = w.Write(data.Bytes())
+	}
+}
 
-		exportWf := *wf
-		exportWf.ID = 0
-		exportWf.CreatedAt = ""
-		exportWf.UpdatedAt = ""
-		for i := range exportWf.Queries {
-			exportWf.Queries[i].ID = 0
+func workflowBackupFilename(name string, id int64, used map[string]bool) string {
+	name = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
 		}
+		return '_'
+	}, name)
+	name = strings.Trim(name, "_")
+	if name == "" {
+		name = "workflow"
+	}
+	filename := name + ".json"
+	if used[filename] {
+		filename = fmt.Sprintf("%s-%d.json", name, id)
+	}
+	used[filename] = true
+	return filename
+}
 
-		bundle := WorkflowBundle{
-			FormatVersion:    1,
-			ExportedAt:       time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-			Workflow:         exportWf,
-			StoredProcedures: procs,
-			JsonSchemas:      schemas,
-			Versions:         versions,
-		}
-		if bundle.StoredProcedures == nil {
-			bundle.StoredProcedures = []database.StoredProcedureRow{}
-		}
-		if bundle.JsonSchemas == nil {
-			bundle.JsonSchemas = []database.JsonSchemaRow{}
-		}
-		if bundle.Versions == nil {
-			bundle.Versions = []database.WorkflowVersionRow{}
-		}
+func workflowBundle(ctx context.Context, store database.ConfigStore, id int64) (*WorkflowBundle, string, error) {
+	wf, err := store.GetWorkflowRow(ctx, id)
+	if err != nil || wf == nil {
+		return nil, "", err
+	}
 
-		w.Header().Set("Content-Disposition",
-			fmt.Sprintf("attachment; filename=%q", wf.Name+".json"))
-		writeJSON(w, http.StatusOK, bundle)
+	procs, err := store.ListStoredProcedureRows(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var schemaIDs []int64
+	seenSchemaIDs := make(map[int64]bool)
+	for _, tc := range wf.Tests {
+		if tc.SchemaID > 0 && !seenSchemaIDs[tc.SchemaID] {
+			seenSchemaIDs[tc.SchemaID] = true
+			schemaIDs = append(schemaIDs, tc.SchemaID)
+		}
+	}
+
+	var schemas []database.JsonSchemaRow
+	for _, sid := range schemaIDs {
+		row, err := store.GetJsonSchemaRow(ctx, sid)
+		if err != nil {
+			return nil, "", err
+		}
+		if row != nil {
+			schemas = append(schemas, *row)
+		}
+	}
+
+	versions, err := store.ListWorkflowVersions(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+
+	for i := range procs {
+		procs[i].ID = 0
+		procs[i].WorkflowID = 0
+		procs[i].CreatedAt = ""
+		procs[i].UpdatedAt = ""
+	}
+	schemaRefByID := make(map[int64]int64, len(schemas))
+	for i := range schemas {
+		schemaRefByID[schemas[i].ID] = int64(i + 1)
+		schemas[i].ID = int64(i + 1)
+		schemas[i].CreatedAt = ""
+		schemas[i].UpdatedAt = ""
+	}
+	for i := range versions {
+		versions[i].ID = 0
+		versions[i].WorkflowID = 0
+	}
+
+	exportWf := *wf
+	exportWf.ID = 0
+	exportWf.CreatedAt = ""
+	exportWf.UpdatedAt = ""
+	exportWf.Queries = append([]database.WorkflowQueryRow(nil), wf.Queries...)
+	exportWf.Tests = append([]database.WorkflowTestCase(nil), wf.Tests...)
+	for i := range exportWf.Queries {
+		exportWf.Queries[i].ID = 0
+	}
+	remapWorkflowSchemaReferences(&exportWf, schemaRefByID)
+	for i := range versions {
+		versions[i].Queries = append([]database.WorkflowQueryRow(nil), versions[i].Queries...)
+		versions[i].Tests = append([]database.WorkflowTestCase(nil), versions[i].Tests...)
+		for j := range versions[i].Queries {
+			versions[i].Queries[j].ID = 0
+		}
+		remapWorkflowTestSchemaReferences(versions[i].Tests, schemaRefByID)
+	}
+
+	bundle := &WorkflowBundle{
+		FormatVersion:    1,
+		ExportedAt:       time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		Workflow:         exportWf,
+		StoredProcedures: procs,
+		JsonSchemas:      schemas,
+		Versions:         versions,
+	}
+	if bundle.StoredProcedures == nil {
+		bundle.StoredProcedures = []database.StoredProcedureRow{}
+	}
+	if bundle.JsonSchemas == nil {
+		bundle.JsonSchemas = []database.JsonSchemaRow{}
+	}
+	if bundle.Versions == nil {
+		bundle.Versions = []database.WorkflowVersionRow{}
+	}
+
+	return bundle, wf.Name, nil
+}
+
+func remapWorkflowSchemaReferences(workflow *database.WorkflowRow, schemaRefByID map[int64]int64) {
+	remapWorkflowTestSchemaReferences(workflow.Tests, schemaRefByID)
+}
+
+func remapWorkflowTestSchemaReferences(tests []database.WorkflowTestCase, schemaRefByID map[int64]int64) {
+	for i := range tests {
+		if ref, ok := schemaRefByID[tests[i].SchemaID]; ok {
+			tests[i].SchemaID = ref
+		}
 	}
 }
 
@@ -4901,6 +5201,11 @@ func workflowImportHandler(store database.ConfigStore) http.HandlerFunc {
 		}
 		if bundle.Workflow.Name == "" || bundle.Workflow.InputScript == "" || bundle.Workflow.OutputScript == "" {
 			writeError(w, http.StatusBadRequest, "workflow name, input_script, and output_script are required")
+			return
+		}
+
+		if _, err := ParseWorkflowSettings(bundle.Workflow.Settings); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 

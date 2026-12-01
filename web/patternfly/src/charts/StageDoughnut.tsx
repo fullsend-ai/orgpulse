@@ -1,12 +1,10 @@
-import { useRef, useEffect } from 'react'
-import { Chart as ChartJS } from 'chart.js'
-import ChartDataLabels from 'chartjs-plugin-datalabels'
+import { doughnutOption } from './DoughnutChart'
 import {
   STAGE_DOUGHNUT_COLOR_MAP,
   stageDoughnutFallbackColor,
   formatTime,
+  useEChart,
 } from './chartSetup'
-import './chartSetup'
 
 interface Stage {
   label: string
@@ -20,133 +18,70 @@ interface StageDoughnutData {
 }
 
 export default function StageDoughnut({ data }: { data: StageDoughnutData }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const chartRef = useRef<ChartJS | null>(null)
-
   const stages = data.stages || []
   const resolvedCount = data.resolvedCount || 0
 
-  useEffect(() => {
-    if (!canvasRef.current || stages.length === 0) return
-    if (chartRef.current) chartRef.current.destroy()
+  const ref = useEChart(
+    (size) => {
+      if (stages.length === 0) return null
+      let fallbackIdx = 0
+      const labels = stages.map((s) => s.label)
+      const values = stages.map((s) => s.value)
+      const colors = stages.map((s) => STAGE_DOUGHNUT_COLOR_MAP[s.label] ?? stageDoughnutFallbackColor(fallbackIdx++))
+      const total = values.reduce((a, b) => a + b, 0)
+      const pct = (value: number, t: number) => (t > 0 ? Math.round((value / t) * 1000) / 10 : 0)
 
-    const ctx = canvasRef.current.getContext('2d')
-    if (!ctx) return
-
-    let fallbackIdx = 0
-    const labels = stages.map((s) => s.label)
-    const values = stages.map((s) => s.value)
-    const colors = stages.map((s) => {
-      if (STAGE_DOUGHNUT_COLOR_MAP[s.label])
-        return STAGE_DOUGHNUT_COLOR_MAP[s.label]!
-      return stageDoughnutFallbackColor(fallbackIdx++)
-    })
-
-    const centerTextPlugin = {
-      id: 'stageDoughnutCenterText',
-      afterDraw(chart: ChartJS) {
-        const { ctx: chartCtx, chartArea } = chart
-        const centerX = (chartArea.left + chartArea.right) / 2
-        const centerY = (chartArea.top + chartArea.bottom) / 2
-        chartCtx.save()
-        chartCtx.textAlign = 'center'
-        chartCtx.textBaseline = 'middle'
-        chartCtx.font = 'bold 20px sans-serif'
-        chartCtx.fillStyle = '#151515'
-        chartCtx.fillText(String(resolvedCount), centerX, centerY - 8)
-        chartCtx.font = '11px sans-serif'
-        chartCtx.fillStyle = '#6a6e73'
-        chartCtx.fillText('resolved', centerX, centerY + 12)
-        chartCtx.restore()
-      },
-    }
-
-    chartRef.current = new ChartJS(ctx, {
-      type: 'doughnut',
-      data: {
-        labels,
-        datasets: [{ data: values, backgroundColor: colors }],
-      },
-      plugins: [ChartDataLabels as never, centerTextPlugin as never],
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '55%',
-        plugins: {
+      return doughnutOption(
+        {
+          labels,
+          datasets: [{ data: values, backgroundColor: colors }],
+          cutout: 0.55,
           legend: {
-            position: 'bottom',
-            labels: {
-              padding: 15,
-              font: { size: 11 },
-              usePointStyle: true,
-              pointStyle: 'circle',
-              filter: function (
-                item: { index: number },
-                chartData: { datasets: Array<{ data: number[] }> },
-              ) {
-                const total = chartData.datasets[0]!.data.reduce(
-                  (a: number, b: number) => a + b,
-                  0,
-                )
-                return (
-                  total > 0 &&
-                  chartData.datasets[0]!.data[item.index]! / total >= 0.01
-                )
-              },
+            icon: 'circle',
+            fontSize: 11,
+            itemGap: 15,
+            itemWidth: 10,
+            itemHeight: 10,
+            filter: (i) => total > 0 && values[i]! / total >= 0.01,
+          },
+          label: {
+            fontSize: 12,
+            formatter: (value, t) => {
+              if (t === 0 || value === 0) return ''
+              const p = pct(value, t)
+              return p < 4 ? '' : `${p}%`
             },
           },
-          tooltip: {
-            callbacks: {
-              label: function (context: {
-                raw: number
-                dataset: { data: number[] }
-                label: string
-              }) {
-                const hours = context.raw
-                const total = context.dataset.data.reduce(
-                  (a: number, b: number) => a + b,
-                  0,
-                )
-                const pct =
-                  total > 0 ? Math.round((hours / total) * 1000) / 10 : 0
-                return `${context.label}: ${pct}% (median ${formatTime(hours)})`
-              },
+          tooltip: (label, hours, t) => `${label}: ${pct(hours, t)}% (median ${formatTime(hours)})`,
+          graphic: ([cx, cy]) => [
+            {
+              type: 'text',
+              silent: true,
+              x: cx,
+              y: cy - 8,
+              style: { text: String(resolvedCount), font: 'bold 20px sans-serif', fill: '#151515', align: 'center', verticalAlign: 'middle' },
             },
-          },
-          datalabels: {
-            color: '#fff',
-            font: { weight: 'bold' as const, size: 12 },
-            formatter: function (
-              value: number,
-              context: { dataset: { data: number[] } },
-            ) {
-              const total = context.dataset.data.reduce(
-                (a: number, b: number) => a + b,
-                0,
-              )
-              if (total === 0 || value === 0) return ''
-              const pct = Math.round((value / total) * 1000) / 10
-              if (pct < 4) return ''
-              return pct + '%'
+            {
+              type: 'text',
+              silent: true,
+              x: cx,
+              y: cy + 12,
+              style: { text: 'resolved', font: '11px sans-serif', fill: '#6a6e73', align: 'center', verticalAlign: 'middle' },
             },
-          },
+          ],
         },
-      } as never,
-    })
-
-    return () => {
-      chartRef.current?.destroy()
-      chartRef.current = null
-    }
-  }, [data, stages, resolvedCount])
+        size,
+      )
+    },
+    null,
+    [data, stages, resolvedCount],
+  )
 
   if (stages.length === 0) return null
 
   return (
     <>
-      <div className="stagedoughnut-chart">
-        <canvas ref={canvasRef} />
-      </div>
+      <div className="stagedoughnut-chart" ref={ref} />
       {data.note && (
         <div
           style={{

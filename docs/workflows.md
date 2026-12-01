@@ -260,7 +260,7 @@ required `data` fields are:
 | `table` | `columns: string[]`, `rows: object[]`; optional `fullRepoNames`. Rows display in supplied order. A row may include `_group: string` to add a subheader before its contiguous group. Cell strings can contain line breaks. A cell can alternatively be `{lines: [{text, format?}]}`, where `format` is `emphasis`, `muted`, `success`, `warning`, or `danger`; `{knots: ["complete" | "current" | "upcoming" | {state, tooltip?}, …]}` for an inline phase-progress line with hover tooltips; or `{progress: {value, max, label?, detail?}}` for a labeled progress bar. Legacy `defaultSort` and cell `sort` properties are ignored. |
 | `line` | `labels: string[]`, `datasets: Dataset[]`; optional `options`, `summaryText`, `infoText`, `partial`, `controls` |
 | `bar` / `barChart` | `labels: string[]`, `datasets: Dataset[]`; optional `options`. A simple `items: [{label, value}]` payload is also supported. |
-| `doughnut` | `labels: string[]`, `datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]`; optional `note`, `centerValue`, `centerLabel` |
+| `doughnut` | `labels: string[]`, `datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]`; optional `layout: "flat"` renders the first dataset as a proportional horizontal bar, `layout: "large-legend"` shows the doughnut beside a detail table configured with `legendLabel` and `legendColumns: [{label, values, total?}]`. Set a column `total` to `false` to omit its total, or provide a string or number for an explicit total. Also supports `note`, `centerValue`, `centerLabel`. |
 | `scatter` | `datasets: [{label?, data: [{x, y}], ...style}]`; optional `options` |
 | `timeline` | `items: [{label, description?, date, color?}]` (or `events`); dates are ISO strings or Unix timestamps (seconds or milliseconds) |
 | `sankey` | `datasets: [{data: [{from, to, flow, count?}], color?, colorMode?, labels?, priority?, column?, minFlow?, nodeWidth?}]` |
@@ -268,6 +268,7 @@ required `data` fields are:
 | `stagedoughnut` | `stages: [{label, value}]`; optional `resolvedCount`, `note` |
 | `knots` | `stages: [{label, value, icon?}]` |
 | `info` | `message: string` |
+| `text` | Callout layout (default): `headline: string`, `bullets: string[]`; card layout: `layout: "cards"`, `title: string`, `cards: [{badge?, title?, subtitle?, text?}]`. Both layouts accept a `tone` of `info`, `success`, `warning`, or `danger` (default `info`). |
 
 `Dataset` fields use the Chart.js-style names already used by existing
 workflows: `label`, `data`, `backgroundColor`, `borderColor`, `borderWidth`,

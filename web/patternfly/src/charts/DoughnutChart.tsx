@@ -14,6 +14,8 @@ interface DoughnutData {
   labels?: string[]
   datasets?: Record<string, unknown>[]
   layout?: string
+  legendLabel?: string
+  legendColumns?: Array<{ label?: string; values?: unknown[] }>
   note?: string
   centerValue?: string | number
   centerLabel?: string
@@ -195,8 +197,59 @@ function centerGraphic(center: [number, number], value: string | number | undefi
   ]
 }
 
+function legendNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() !== '') {
+    const number = Number(value)
+    return Number.isFinite(number) ? number : null
+  }
+  return null
+}
+
+function formatLegendValue(value: unknown): string {
+  const number = legendNumber(value)
+  if (number === null) return value == null ? '—' : String(value)
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(number)
+}
+
+function LargeLegend({ data }: { data: DoughnutData }) {
+  const dataset = (data.datasets || [])[0] as Obj | undefined
+  const labels = data.labels || []
+  const columns = data.legendColumns && data.legendColumns.length > 0
+    ? data.legendColumns
+    : [{ label: 'Value', values: dataset?.data as unknown[] }]
+  const rowStyle = { gridTemplateColumns: `minmax(180px, 1fr) repeat(${columns.length}, minmax(80px, 0.22fr))` }
+
+  return (
+    <div className="doughnut-large-legend__table">
+      <div className="doughnut-large-legend__row doughnut-large-legend__row--header" style={rowStyle}>
+        <span>{data.legendLabel || 'Label'}</span>
+        {columns.map((column, index) => <span key={`${column.label || 'value'}-${index}`}>{column.label || 'Value'}</span>)}
+      </div>
+      {labels.map((label, index) => (
+        <div className="doughnut-large-legend__row" key={`${label}-${index}`} style={rowStyle}>
+          <span className="doughnut-large-legend__label">
+            <i style={{ backgroundColor: pick(dataset?.backgroundColor, index) }} />
+            {label}
+          </span>
+          {columns.map((column, columnIndex) => (
+            <span key={`${label}-${columnIndex}`}>{formatLegendValue(column.values?.[index])}</span>
+          ))}
+        </div>
+      ))}
+      <div className="doughnut-large-legend__row doughnut-large-legend__row--total" style={rowStyle}>
+        <strong>Total</strong>
+        {columns.map((column, index) => (
+          <strong key={`total-${index}`}>{formatLegendValue((column.values || []).reduce<number>((total, value) => total + (legendNumber(value) || 0), 0))}</strong>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function DoughnutChart({ data }: { data: DoughnutData }) {
   const flat = data.layout === 'flat'
+  const largeLegend = data.layout === 'large-legend'
   const ref = useEChart(
     (size) => {
       if (flat) return flatDoughnutOption(data, size)
@@ -205,7 +258,7 @@ export default function DoughnutChart({ data }: { data: DoughnutData }) {
           labels: data.labels || [],
           datasets: (data.datasets || []) as Obj[],
           cutout: 0.6,
-          legend: { icon: 'rect', fontSize: 12, itemGap: 10, itemWidth: 25, itemHeight: 12 },
+          legend: { icon: 'rect', fontSize: 12, itemGap: 10, itemWidth: 25, itemHeight: 12, filter: largeLegend ? () => false : undefined },
           label: {
             fontSize: 14,
             formatter: (value, total) => (total === 0 || value === 0 ? '' : `${percentOf(value, total)}%`),
@@ -217,8 +270,17 @@ export default function DoughnutChart({ data }: { data: DoughnutData }) {
       )
     },
     null,
-    [data, flat],
+    [data, flat, largeLegend],
   )
+
+  if (largeLegend) {
+    return (
+      <div className="doughnut-large-legend">
+        <div className="doughnut-large-legend__chart" ref={ref} />
+        <LargeLegend data={data} />
+      </div>
+    )
+  }
 
   return (
     <>

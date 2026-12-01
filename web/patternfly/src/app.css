@@ -1564,12 +1564,13 @@
   justify-content: center;
 }
 
-.diagram-card--compact {
+.diagram-card.diagram-card--compact {
   align-self: start;
+  height: auto;
   min-height: 0;
 }
 
-.diagram-card--compact .diagram-card__content {
+.diagram-card.diagram-card--compact:has(.doughnut-diagram--flat) .diagram-card__content {
   flex: none;
 }
 

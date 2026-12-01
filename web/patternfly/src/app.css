@@ -1564,18 +1564,19 @@
   justify-content: center;
 }
 
-.diagram-card:has(.doughnut-diagram--flat) {
+.diagram-card--compact {
+  align-self: start;
   min-height: 0;
 }
 
-.diagram-card:has(.doughnut-diagram--flat) .diagram-card__content {
+.diagram-card--compact .diagram-card__content {
   flex: none;
 }
 
 .doughnut-diagram--flat {
   flex: none;
-  height: 104px;
-  min-height: 104px;
+  height: 88px;
+  min-height: 88px;
 }
 
 .doughnut-note {

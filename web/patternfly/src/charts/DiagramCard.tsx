@@ -19,6 +19,7 @@ interface DiagramCardProps {
   extraSources?: ExtraSource[]
   aiEnabled?: boolean
   diagramData?: unknown
+  compact?: boolean
   children: ReactNode
   onReload?: () => void
   onExpand?: () => void
@@ -190,6 +191,7 @@ export default function DiagramCard({
   extraSources,
   aiEnabled,
   diagramData,
+  compact = false,
   children,
   onReload,
   onExpand,
@@ -293,7 +295,7 @@ export default function DiagramCard({
   const showActions = aiEnabled && !loading && !error && !noData
 
   return (
-    <div className={`diagram-card${spanClass}${isPrStagesCard ? ' diagram-card--pr-stages' : ''}`} id={`${id}-card`}>
+    <div className={`diagram-card${spanClass}${isPrStagesCard ? ' diagram-card--pr-stages' : ''}${compact ? ' diagram-card--compact' : ''}`} id={`${id}-card`}>
       {cleanLabel && (
         <div className="diagram-card__header">
           <span dangerouslySetInnerHTML={{ __html: sanitizeHtml(cleanLabel) }} />

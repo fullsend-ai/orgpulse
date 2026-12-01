@@ -268,6 +268,7 @@ required `data` fields are:
 | `stagedoughnut` | `stages: [{label, value}]`; optional `resolvedCount`, `note` |
 | `knots` | `stages: [{label, value, icon?}]` |
 | `info` | `message: string` |
+| `text` | Callout layout (default): `headline: string`, `bullets: string[]`; card layout: `layout: "cards"`, `title: string`, `cards: [{badge?, title?, subtitle?, text?}]`. Both layouts accept `tone: "info" | "success" | "warning" | "danger"` (default `"info"`). |
 
 `Dataset` fields use the Chart.js-style names already used by existing
 workflows: `label`, `data`, `backgroundColor`, `borderColor`, `borderWidth`,

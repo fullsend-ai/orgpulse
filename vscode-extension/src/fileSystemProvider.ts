@@ -1186,6 +1186,7 @@ reference: the dashboard supplies its owning entity ID for that field.
 | stagedoughnut | stages: [{label, value}]; optional resolvedCount, note |
 | knots | stages: [{label, value, icon?}] |
 | info | message: string |
+| text | Callout layout (default): headline: string, bullets: string[]; card layout: layout: "cards", title: string, cards: [{badge?, title?, subtitle?, text?}]. Both layouts accept tone: "info" | "success" | "warning" | "danger". |
 
 Dataset fields use the Chart.js-style names used by existing workflows: label, data, backgroundColor, borderColor, borderWidth, borderDash, pointStyle, pointRadius, pointHoverRadius, fill, tension, stepped, spanGaps, hidden, order, xAxisID, and yAxisID. Cartesian options supports indexAxis, scales, and plugins (legend, tooltip, title, and datalabels). Unknown fields are ignored.
 

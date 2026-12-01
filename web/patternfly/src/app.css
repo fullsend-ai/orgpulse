@@ -715,6 +715,80 @@
   text-align: center;
 }
 
+.text-box {
+  background: var(--pf-t--global--background--color--primary--default);
+  border: 1px solid var(--pf-t--global--border--color--default);
+  border-left: 4px solid var(--pf-t--global--color--brand--default);
+  border-radius: var(--pf-t--global--border--radius--small);
+  padding: 20px 16px 14px;
+}
+
+.text-box--span-2 { grid-column: span 2; }
+.text-box--span-3 { grid-column: span 3; }
+.text-box--success { border-left-color: var(--pf-t--global--color--status--success--default); }
+.text-box--warning { border-left-color: var(--pf-t--global--color--status--warning--default); }
+.text-box--danger { border-left-color: var(--pf-t--global--color--status--danger--default); }
+
+.text-box__headline,
+.text-box__title {
+  color: var(--pf-t--global--text--color--regular);
+  font-size: 1.2rem;
+  line-height: 1.35;
+  margin: 0 0 10px;
+}
+
+.text-box__bullets {
+  color: var(--pf-t--global--text--color--subtle);
+  line-height: 1.35;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.text-box__bullets li { margin: 4px 0; }
+.text-box__bullets li::marker { color: var(--pf-t--global--color--brand--default); }
+
+.text-box__cards {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.text-box__card {
+  background: var(--pf-t--global--background--color--secondary--default);
+  border: 1px solid var(--pf-t--global--border--color--default);
+  border-radius: var(--pf-t--global--border--radius--small);
+  min-width: 0;
+  padding: 12px;
+}
+
+.text-box__card-heading {
+  align-items: center;
+  color: var(--pf-t--global--text--color--regular);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  line-height: 1.35;
+}
+
+.text-box__badge {
+  background: #d9efff;
+  border-radius: 3px;
+  color: #0066cc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 1px 8px;
+}
+
+.text-box__subtitle,
+.text-box__card-text {
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: 0.9rem;
+  line-height: 1.35;
+  margin: 7px 0 0;
+}
+
+.text-box__card-text { margin-top: 4px; }
+
 /* ---- Stats grid ---- */
 
 .stats-grid {

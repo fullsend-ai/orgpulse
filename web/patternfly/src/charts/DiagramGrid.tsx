@@ -14,13 +14,14 @@ import ScatterChart from './ScatterChart'
 import StagesDiagram from './StagesDiagram'
 import TimelineDiagram from './TimelineDiagram'
 import DashboardDivider from './DashboardDivider'
+import TextBox, { type TextBoxData } from './TextBox'
 import { Portal } from '../Portal'
 
 type DiagramType =
   | 'table' | 'barChart' | 'stats' | 'knots' | 'info'
   | 'stagedoughnut' | 'sankey' | 'doughnut' | 'line'
   | 'scatter' | 'stages' | 'bar'
-  | 'timeline'
+  | 'timeline' | 'text'
 
 const CACHE_TTL_MS = 30 * 60 * 1000
 const NO_TYPE_PARAMS: TypeParams = { params: {}, missing: [] }
@@ -132,6 +133,7 @@ function renderDiagramContent(
     case 'scatter': return <ScatterChart data={data} />
     case 'stages': return <StagesDiagram data={data} />
     case 'timeline': return <TimelineDiagram data={data} />
+    case 'text': return <TextBox data={data as TextBoxData} />
     case 'info':
       return <div className="diagram-info-message">{(data as { message?: string }).message || ''}</div>
     default:
@@ -387,6 +389,9 @@ export default function DiagramGrid({
           const state = states[id]
           if (!state) return null
           const s = diagram.span === 2 || diagram.span === 3 ? diagram.span : undefined
+          if (state.data !== null && state.type === 'text') {
+            return <TextBox key={id} data={state.data as TextBoxData} span={s} />
+          }
 
           return (
             <DiagramCard

@@ -13,6 +13,7 @@ import {
 interface DoughnutData {
   labels?: string[]
   datasets?: Record<string, unknown>[]
+  layout?: string
   note?: string
   centerValue?: string | number
   centerLabel?: string
@@ -110,6 +111,69 @@ export function doughnutOption(cfg: DoughnutConfig, size: ChartSize): EChartsCor
 
 const percentOf = (value: number, total: number) => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0)
 
+function flatDoughnutOption(data: DoughnutData, size: ChartSize): EChartsCoreOption {
+  const dataset = (data.datasets || [])[0] as Obj | undefined
+  const values = ((dataset?.data as unknown[]) || []).map(value => Number(value) || 0)
+  const total = sum(values)
+  const legend = { icon: 'circle', fontSize: 12, itemGap: 10, itemWidth: 8, itemHeight: 8 }
+  const legendH = legendHeight(data.labels || [], size.width, legend)
+
+  return {
+    textStyle: { fontFamily: 'inherit' },
+    tooltip: {
+      ...TOOLTIP_STYLE,
+      trigger: 'item',
+      formatter: (p: { seriesIndex: number; marker: string }) => {
+        const index = p.seriesIndex
+        const label = data.labels?.[index] || ''
+        return `${p.marker}${escapeHtml(`${label}: ${percentOf(values[index] || 0, total)}%`)}`
+      },
+    },
+    grid: { top: 8, right: 0, bottom: legendH + 8, left: 0 },
+    xAxis: { type: 'value', max: 100, show: false },
+    yAxis: { type: 'category', data: [''], show: false },
+    legend: {
+      show: (data.labels || []).length > 0,
+      data: data.labels || [],
+      left: 0,
+      bottom: 0,
+      width: Math.max(size.width, 1),
+      height: legendH,
+      icon: legend.icon,
+      itemWidth: legend.itemWidth,
+      itemHeight: legend.itemHeight,
+      itemGap: legend.itemGap,
+      textStyle: { color: TEXT_COLOR, fontSize: legend.fontSize },
+    },
+    series: values.map((value, index) => ({
+      type: 'bar',
+      name: data.labels?.[index] || '',
+      stack: 'flat-doughnut',
+      barWidth: 24,
+      label: {
+        show: percentOf(value, total) >= 10,
+        position: 'inside',
+        color: '#151515',
+        fontSize: 12,
+        formatter: `${percentOf(value, total)}%`,
+      },
+      emphasis: { focus: 'series' },
+      data: [percentOf(value, total)],
+      itemStyle: {
+        color: pick(dataset?.backgroundColor, index),
+        borderColor: 'rgba(255,255,255,0.72)',
+        borderType: 'dashed',
+        borderWidth: 1,
+        borderRadius: index === 0
+          ? [4, 0, 0, 4]
+          : index === values.length - 1
+            ? [0, 4, 4, 0]
+            : 0,
+      },
+    })),
+  }
+}
+
 function centerGraphic(center: [number, number], value: string | number | undefined, label: string | undefined): Obj[] {
   if (value === undefined || value === null) return []
   const hasLabel = !!label
@@ -132,9 +196,11 @@ function centerGraphic(center: [number, number], value: string | number | undefi
 }
 
 export default function DoughnutChart({ data }: { data: DoughnutData }) {
+  const flat = data.layout === 'flat'
   const ref = useEChart(
-    (size) =>
-      doughnutOption(
+    (size) => {
+      if (flat) return flatDoughnutOption(data, size)
+      return doughnutOption(
         {
           labels: data.labels || [],
           datasets: (data.datasets || []) as Obj[],
@@ -148,14 +214,15 @@ export default function DoughnutChart({ data }: { data: DoughnutData }) {
           graphic: (center) => centerGraphic(center, data.centerValue, data.centerLabel),
         },
         size,
-      ),
+      )
+    },
     null,
-    [data],
+    [data, flat],
   )
 
   return (
     <>
-      <div className="doughnut-diagram" ref={ref} />
+      <div className={`doughnut-diagram${flat ? ' doughnut-diagram--flat' : ''}`} ref={ref} />
       {data.note && <div className="doughnut-note">{data.note}</div>}
     </>
   )

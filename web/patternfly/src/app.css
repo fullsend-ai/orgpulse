@@ -1564,6 +1564,20 @@
   justify-content: center;
 }
 
+.diagram-card:has(.doughnut-diagram--flat) {
+  min-height: 0;
+}
+
+.diagram-card:has(.doughnut-diagram--flat) .diagram-card__content {
+  flex: none;
+}
+
+.doughnut-diagram--flat {
+  flex: none;
+  height: 104px;
+  min-height: 104px;
+}
+
 .doughnut-note {
   font-size: 0.78em;
   color: #8a8d90;

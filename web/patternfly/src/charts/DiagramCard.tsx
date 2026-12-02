@@ -1,9 +1,11 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons'
 import type { DataLink, ExtraSource, ExtraSourceLabel } from './DiagramGrid'
 import { fetchAiAnalytics } from '../api'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { safeHref } from '../safeUrl'
+import { cleanDiagramLabel } from './diagramLabel'
 
 interface DiagramCardProps {
   id: string
@@ -271,9 +273,7 @@ export default function DiagramCard({
   const labelHref = (label || '').match(/<a\b[^>]*href\s*=\s*["'](https?:\/\/[^"']+)["'][^>]*>/i)?.[1]
     || (description || '').match(/<a\b[^>]*href\s*=\s*["'](https?:\/\/[^"']+)["'][^>]*>/i)?.[1]
     || documentationUrl
-  const cleanLabel = label
-    ? label.replace(/<a\b[^>]*>.*?<\/a>/gi, '').replace(/<img\b[^>]*\/?>/gi, '').replace(/\s+\(averages\)/gi, '').trim()
-    : undefined
+  const cleanLabel = cleanDiagramLabel(label)
   const isPrStagesCard = cleanLabel === 'Where PRs Spend Their Time'
 
   const handleHelpEnter = useCallback(
@@ -313,7 +313,7 @@ export default function DiagramCard({
                 onFocus={handleHelpEnter}
                 onBlur={helpBubble.onLeave}
               >
-                ?
+                <OutlinedQuestionCircleIcon aria-hidden="true" />
               </a>
             ) : (
               <button
@@ -326,7 +326,7 @@ export default function DiagramCard({
                 onFocus={handleHelpEnter}
                 onBlur={helpBubble.onLeave}
               >
-                ?
+                <OutlinedQuestionCircleIcon aria-hidden="true" />
               </button>
             )
           )}

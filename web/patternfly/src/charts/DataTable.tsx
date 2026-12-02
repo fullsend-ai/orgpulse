@@ -1,4 +1,5 @@
 import { Fragment, useMemo } from 'react'
+import { isDeepLink } from './deepLink'
 
 interface TableData {
   columns?: string[]
@@ -40,6 +41,12 @@ function cellLink(raw: unknown): string | null {
   } catch {
     return null
   }
+}
+
+function cellDeepLink(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const href = (raw as { deepLink?: unknown }).deepLink
+  return isDeepLink(href) ? href : null
 }
 
 function cellLines(raw: unknown): Array<{ text: string; format?: CellFormat }> {
@@ -116,7 +123,7 @@ function CellProgress({ progress }: { progress: { value: number; max: number; la
   )
 }
 
-export function DataTable({ data }: { data: TableData }) {
+export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: (href: string) => void }) {
   const columns = data.columns || []
   const rows = data.rows || []
   const visibleColumns = useMemo(
@@ -185,6 +192,24 @@ export function DataTable({ data }: { data: TableData }) {
                       }
                       const lines = cellLines(raw)
                       const val = lines.map(line => line.text).join('\n')
+
+                      const deepLink = cellDeepLink(raw)
+                      if (deepLink && onDeepLink) {
+                        const rowContext = cellLines(row[visibleColumns[0]] ?? '').map(line => line.text).join(' ')
+                        const linkLabel = val || 'View details'
+                        return (
+                          <td key={col} className="diagram-table-cell">
+                            <button
+                              type="button"
+                              className="diagram-deep-link"
+                              aria-label={rowContext && rowContext !== linkLabel ? `${linkLabel}: ${rowContext}` : linkLabel}
+                              onClick={() => onDeepLink(deepLink)}
+                            >
+                              {linkLabel}
+                            </button>
+                          </td>
+                        )
+                      }
 
                       const href = cellLink(raw)
                       if (href) {

@@ -1176,7 +1176,7 @@ reference: the dashboard supplies its owning entity ID for that field.
 | type | Required data fields and optional fields |
 |---|---|
 | stats | metrics: [{label, value, explain?, goal?, informational?}] |
-| table | columns: string[], rows: object[]; optional defaultSort, fullRepoNames |
+| table | columns: string[], rows: object[]; optional fullRepoNames. Cells support {display, deepLink} for an internal metric link. |
 | line | labels: string[], datasets: Dataset[]; optional options, summaryText, infoText, partial, controls |
 | bar / barChart | labels: string[], datasets: Dataset[]; optional options. A simple items: [{label, value}] payload is also supported. |
 | doughnut | labels: string[], datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]; optional layout: "flat" renders the first dataset as a proportional horizontal bar, layout: "large-legend" shows the doughnut beside a detail table configured with legendLabel and legendColumns: [{label, values, total?}]. Set a column total to false to omit its total, or provide a string or number for an explicit total. Also supports note, centerValue, centerLabel. |
@@ -1186,9 +1186,32 @@ reference: the dashboard supplies its owning entity ID for that field.
 | stagedoughnut | stages: [{label, value}]; optional resolvedCount, note |
 | knots | stages: [{label, value, icon?}] |
 | info | message: string |
-| text | Callout layout (default): headline: string, bullets: string[]; card layout: layout: "cards", title: string, cards: [{badge?, title?, subtitle?, text?}]. Both layouts accept a tone of info, success, warning, or danger. |
+| text | Callout layout (default): headline: string, bullets entries are strings or {text, deepLink}; card layout: layout: "cards", title: string, cards: [{badge?, title?, subtitle?, text?, deepLink?, linkText?}]. Both layouts accept deepLink, linkText, and a tone of info, success, warning, or danger. |
 
 Dataset fields use the Chart.js-style names used by existing workflows: label, data, backgroundColor, borderColor, borderWidth, borderDash, pointStyle, pointRadius, pointHoverRadius, fill, tension, stepped, spanGaps, hidden, order, xAxisID, and yAxisID. Cartesian options supports indexAxis, scales, and plugins (legend, tooltip, title, and datalabels). Unknown fields are ignored.
+
+### Internal metric deep links
+
+Set deepLink on a table cell, a text bullet, a text card, or a text callout to load another workflow metric in the dashboard's right-hand details panel. Only these internal URLs are accepted:
+
+    metric:/workflows/staging/<workflow-name>?<extra-param>=<value>
+    metric:/workflows/production/<workflow-name>?<extra-param>=<value>
+
+The metric: scheme is required. The URL cannot have a host or fragment, and its path must name a staging or production workflow; http: and https: URLs are not deep links. Its path becomes the metric endpoint. Query parameters are added to the current dashboard metric request, retaining scope, repository/project filters, date range, dashboard parameters, and dashboard-type parameters. A query parameter cannot replace an existing dashboard request parameter. Repeat a query key to send an array.
+
+    ({
+      type: 'table',
+      data: {
+        columns: ['Release', 'Details'],
+        rows: [{
+          Release: '4.18',
+          Details: {
+            display: 'View readiness',
+            deepLink: 'metric:/workflows/staging/release-readiness-details?release=4.18'
+          }
+        }]
+      }
+    })
 
 ### Line diagrams: mixed series, partial data, and controls
 

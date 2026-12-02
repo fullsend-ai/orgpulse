@@ -131,7 +131,11 @@ func (e *WorkflowExecutor) jiraSearch(ctx context.Context, jql string) ([]map[st
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := netguard.Client(pullJSONTimeout, e.allowPrivatePullJSON, false).Do(req)
+	client := netguard.Client(pullJSONTimeout, e.allowPrivatePullJSON, false)
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("query Jira: %w", err)
 	}

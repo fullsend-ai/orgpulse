@@ -355,9 +355,9 @@ function DeepLinkDrawer({
               <div>Loading metric...</div>
             </div>
           ) : state.error ? (
-            <div className="deep-link-drawer__status deep-link-drawer__status--error">
+            <div className="deep-link-drawer__status deep-link-drawer__status--error" role="alert">
               <div>{state.error}</div>
-              <button type="button" onClick={() => setReload(value => value + 1)}>&#x21bb;</button>
+              <button type="button" aria-label="Try again" onClick={() => setReload(value => value + 1)}>&#x21bb;</button>
             </div>
           ) : state.noData ? (
             <div className="deep-link-drawer__status">No data available for this time period</div>

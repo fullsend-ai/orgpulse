@@ -195,9 +195,18 @@ export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: 
 
                       const deepLink = cellDeepLink(raw)
                       if (deepLink && onDeepLink) {
+                        const rowContext = cellLines(row[visibleColumns[0]] ?? '').map(line => line.text).join(' ')
+                        const linkLabel = val || 'View details'
                         return (
                           <td key={col} className="diagram-table-cell">
-                            <button type="button" className="diagram-deep-link" onClick={() => onDeepLink(deepLink)}>{val}</button>
+                            <button
+                              type="button"
+                              className="diagram-deep-link"
+                              aria-label={rowContext && rowContext !== linkLabel ? `${linkLabel}: ${rowContext}` : linkLabel}
+                              onClick={() => onDeepLink(deepLink)}
+                            >
+                              {linkLabel}
+                            </button>
                           </td>
                         )
                       }

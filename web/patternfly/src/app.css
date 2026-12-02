@@ -2136,7 +2136,8 @@
   gap: 4px;
 }
 
-.deep-link-drawer__actions button {
+.deep-link-drawer__actions button,
+.deep-link-drawer__actions a {
   align-items: center;
   background: none;
   border: 0;
@@ -2152,10 +2153,10 @@
 
 .deep-link-drawer__actions button:hover { color: #151515; }
 
-.deep-link-drawer__help {
-  background: none !important;
-  border: 0 !important;
-  color: #6a6e73 !important;
+.deep-link-drawer__actions .deep-link-drawer__help {
+  background: none;
+  border: 0;
+  color: #6a6e73;
 }
 
 .deep-link-drawer__help svg {
@@ -2164,7 +2165,7 @@
 }
 
 .deep-link-drawer__help:hover {
-  color: #151515 !important;
+  color: #151515;
 }
 
 .deep-link-drawer__reload { font-size: 1.25rem; }

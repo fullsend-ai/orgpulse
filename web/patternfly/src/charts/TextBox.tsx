@@ -60,21 +60,30 @@ export default function TextBox({ data, onDeepLink }: { data: TextBoxData; onDee
         <>
           {heading && <div className="text-box__title">{heading}</div>}
           <div className="text-box__cards">
-            {cardItems.map((card, index) => (
-              <article className="text-box__card" key={`${card.title || 'card'}-${index}`}>
-                <div className="text-box__card-heading">
-                  {text(card.badge) && <span className="text-box__badge">{text(card.badge)}</span>}
-                  {text(card.title) && <strong>{text(card.title)}</strong>}
-                </div>
-                {text(card.subtitle) && <p className="text-box__subtitle">{text(card.subtitle)}</p>}
-                {text(card.text) && <p className="text-box__card-text">{text(card.text)}</p>}
-                {isDeepLink(card.deepLink) && onDeepLink && (
-                  <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(card.deepLink!)}>
-                    {text(card.linkText) || 'View details'}
-                  </button>
-                )}
-              </article>
-            ))}
+            {cardItems.map((card, index) => {
+              const cardTitle = text(card.title)
+              const linkLabel = text(card.linkText) || 'View details'
+              return (
+                <article className="text-box__card" key={`${card.title || 'card'}-${index}`}>
+                  <div className="text-box__card-heading">
+                    {text(card.badge) && <span className="text-box__badge">{text(card.badge)}</span>}
+                    {cardTitle && <strong>{cardTitle}</strong>}
+                  </div>
+                  {text(card.subtitle) && <p className="text-box__subtitle">{text(card.subtitle)}</p>}
+                  {text(card.text) && <p className="text-box__card-text">{text(card.text)}</p>}
+                  {isDeepLink(card.deepLink) && onDeepLink && (
+                    <button
+                      type="button"
+                      className="text-box__deep-link"
+                      aria-label={cardTitle ? `${linkLabel}: ${cardTitle}` : linkLabel}
+                      onClick={() => onDeepLink(card.deepLink!)}
+                    >
+                      {linkLabel}
+                    </button>
+                  )}
+                </article>
+              )
+            })}
           </div>
         </>
       ) : (
@@ -94,7 +103,12 @@ export default function TextBox({ data, onDeepLink }: { data: TextBoxData; onDee
         </>
       )}
       {isDeepLink(data.deepLink) && onDeepLink && (
-        <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(data.deepLink!)}>
+        <button
+          type="button"
+          className="text-box__deep-link"
+          aria-label={heading ? `${text(data.linkText) || 'View details'}: ${heading}` : text(data.linkText) || 'View details'}
+          onClick={() => onDeepLink(data.deepLink!)}
+        >
           {text(data.linkText) || 'View details'}
         </button>
       )}

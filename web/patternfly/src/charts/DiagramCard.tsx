@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons'
 import type { DataLink, ExtraSource, ExtraSourceLabel } from './DiagramGrid'
 import { fetchAiAnalytics } from '../api'
 import { sanitizeHtml } from '../sanitizeHtml'
@@ -313,7 +314,7 @@ export default function DiagramCard({
                 onFocus={handleHelpEnter}
                 onBlur={helpBubble.onLeave}
               >
-                ?
+                <OutlinedQuestionCircleIcon aria-hidden="true" />
               </a>
             ) : (
               <button
@@ -326,7 +327,7 @@ export default function DiagramCard({
                 onFocus={handleHelpEnter}
                 onBlur={helpBubble.onLeave}
               >
-                ?
+                <OutlinedQuestionCircleIcon aria-hidden="true" />
               </button>
             )
           )}

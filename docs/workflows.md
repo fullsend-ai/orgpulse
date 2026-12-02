@@ -257,7 +257,7 @@ required `data` fields are:
 | `type` | `data` format |
 |---|---|
 | `stats` | `metrics: [{label, value, explain?, goal?, informational?}]` |
-| `table` | `columns: string[]`, `rows: object[]`; optional `fullRepoNames`. Rows display in supplied order. A row may include `_group: string` to add a subheader before its contiguous group. Cell strings can contain line breaks. A cell can alternatively be `{lines: [{text, format?}]}`, where `format` is `emphasis`, `muted`, `success`, `warning`, or `danger`; `{knots: ["complete" | "current" | "upcoming" | {state, tooltip?}, …]}` for an inline phase-progress line with hover tooltips; or `{progress: {value, max, label?, detail?}}` for a labeled progress bar. Legacy `defaultSort` and cell `sort` properties are ignored. |
+| `table` | `columns: string[]`, `rows: object[]`; optional `fullRepoNames`. Rows display in supplied order. A row may include `_group: string` to add a subheader before its contiguous group. Cell strings can contain line breaks. A cell can alternatively be `{lines: [{text, format?}]}`, where `format` is `emphasis`, `muted`, `success`, `warning`, or `danger`; `{knots: ["complete" | "current" | "upcoming" | {state, tooltip?}, …]}` for an inline phase-progress line with hover tooltips; `{progress: {value, max, label?, detail?}}` for a labeled progress bar; or `{display, deepLink}` for an internal metric link. Legacy `defaultSort` and cell `sort` properties are ignored. |
 | `line` | `labels: string[]`, `datasets: Dataset[]`; optional `options`, `summaryText`, `infoText`, `partial`, `controls` |
 | `bar` / `barChart` | `labels: string[]`, `datasets: Dataset[]`; optional `options`. A simple `items: [{label, value}]` payload is also supported. |
 | `doughnut` | `labels: string[]`, `datasets: [{data, backgroundColor?, borderColor?, borderWidth?, hoverOffset?}]`; optional `layout: "flat"` renders the first dataset as a proportional horizontal bar, `layout: "large-legend"` shows the doughnut beside a detail table configured with `legendLabel` and `legendColumns: [{label, values, total?}]`. Set a column `total` to `false` to omit its total, or provide a string or number for an explicit total. Also supports `note`, `centerValue`, `centerLabel`. |
@@ -268,7 +268,7 @@ required `data` fields are:
 | `stagedoughnut` | `stages: [{label, value}]`; optional `resolvedCount`, `note` |
 | `knots` | `stages: [{label, value, icon?}]` |
 | `info` | `message: string` |
-| `text` | Callout layout (default): `headline: string`, `bullets: string[]`; card layout: `layout: "cards"`, `title: string`, `cards: [{badge?, title?, subtitle?, text?}]`. Both layouts accept a `tone` of `info`, `success`, `warning`, or `danger` (default `info`). |
+| `text` | Callout layout (default): `headline: string`, `bullets` entries are strings or `{text, deepLink}`; card layout: `layout: "cards"`, `title: string`, `cards: [{badge?, title?, subtitle?, text?, deepLink?, linkText?}]`. Both layouts accept `deepLink`, `linkText`, and a `tone` of `info`, `success`, `warning`, or `danger` (default `info`). |
 
 `Dataset` fields use the Chart.js-style names already used by existing
 workflows: `label`, `data`, `backgroundColor`, `borderColor`, `borderWidth`,
@@ -276,6 +276,41 @@ workflows: `label`, `data`, `backgroundColor`, `borderColor`, `borderWidth`,
 `tension`, `stepped`, `spanGaps`, `hidden`, `order`, `xAxisID`, and `yAxisID`.
 Cartesian `options` supports `indexAxis`, `scales`, and `plugins` (including
 legend, tooltip, title, and datalabel settings). Unknown fields are ignored.
+
+### Internal metric deep links
+
+Set `deepLink` on a table cell, a text bullet, a text card, or a text callout
+to load another workflow metric in the dashboard's right-hand details panel.
+Only the internal metric URL syntax is accepted:
+
+```
+metric:/workflows/staging/<workflow-name>?<extra-param>=<value>
+metric:/workflows/production/<workflow-name>?<extra-param>=<value>
+```
+
+The `metric:` scheme is required. The URL must have no host or fragment, and
+the path must name a staging or production workflow; `http:` and `https:` URLs
+are not deep links. Its path becomes the metric endpoint. Query parameters are
+added to the dashboard's normal metric request, which retains its current
+scope, repository/project filters, date range, dashboard parameters, and
+dashboard-type parameters. A query parameter cannot replace an existing
+dashboard request parameter. Repeat a query key to send an array.
+
+```javascript
+({
+  type: 'table',
+  data: {
+    columns: ['Release', 'Details'],
+    rows: [{
+      Release: '4.18',
+      Details: {
+        display: 'View readiness',
+        deepLink: 'metric:/workflows/staging/release-readiness-details?release=4.18'
+      }
+    }]
+  }
+})
+```
 
 For a dashboard line diagram, each entry in `data.datasets` may optionally set
 `type` to `"line"`, `"bar"`, or `"scatter"`. Omitting `type` retains the

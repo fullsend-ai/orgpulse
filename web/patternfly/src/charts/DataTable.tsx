@@ -42,6 +42,12 @@ function cellLink(raw: unknown): string | null {
   }
 }
 
+function cellDeepLink(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const href = (raw as { deepLink?: unknown }).deepLink
+  return typeof href === 'string' ? href : null
+}
+
 function cellLines(raw: unknown): Array<{ text: string; format?: CellFormat }> {
   if (typeof raw === 'object' && raw !== null) {
     const value = raw as { display?: unknown; lines?: unknown }
@@ -116,7 +122,7 @@ function CellProgress({ progress }: { progress: { value: number; max: number; la
   )
 }
 
-export function DataTable({ data }: { data: TableData }) {
+export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: (href: string) => void }) {
   const columns = data.columns || []
   const rows = data.rows || []
   const visibleColumns = useMemo(
@@ -185,6 +191,15 @@ export function DataTable({ data }: { data: TableData }) {
                       }
                       const lines = cellLines(raw)
                       const val = lines.map(line => line.text).join('\n')
+
+                      const deepLink = cellDeepLink(raw)
+                      if (deepLink && onDeepLink) {
+                        return (
+                          <td key={col} className="diagram-table-cell">
+                            <button type="button" className="diagram-deep-link" onClick={() => onDeepLink(deepLink)}>{val}</button>
+                          </td>
+                        )
+                      }
 
                       const href = cellLink(raw)
                       if (href) {

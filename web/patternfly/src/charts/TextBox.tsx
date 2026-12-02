@@ -3,6 +3,13 @@ interface TextBoxCard {
   title?: string
   subtitle?: string
   text?: string
+  deepLink?: string
+  linkText?: string
+}
+
+interface TextBoxLink {
+  text?: string
+  deepLink?: string
 }
 
 export interface TextBoxData {
@@ -10,8 +17,10 @@ export interface TextBoxData {
   tone?: string
   headline?: string
   title?: string
-  bullets?: string[]
+  bullets?: Array<string | TextBoxLink>
   cards?: TextBoxCard[]
+  deepLink?: string
+  linkText?: string
 }
 
 function text(value: unknown): string {
@@ -23,10 +32,23 @@ function cards(value: unknown): TextBoxCard[] {
   return value.filter((item): item is TextBoxCard => !!item && typeof item === 'object')
 }
 
-export default function TextBox({ data }: { data: TextBoxData }) {
+function bullets(value: unknown): TextBoxLink[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => {
+    if (typeof item === 'string' && item.trim()) return [{ text: item }]
+    if (item && typeof item === 'object') {
+      const link = item as TextBoxLink
+      const label = text(link.text)
+      if (label) return [{ text: label, ...(text(link.deepLink) ? { deepLink: text(link.deepLink) } : {}) }]
+    }
+    return []
+  })
+}
+
+export default function TextBox({ data, onDeepLink }: { data: TextBoxData; onDeepLink?: (href: string) => void }) {
   const layout = data.layout === 'cards' ? 'cards' : 'callout'
   const tone = ['info', 'success', 'warning', 'danger'].includes(data.tone || '') ? data.tone : 'info'
-  const bulletItems = Array.isArray(data.bullets) ? data.bullets.filter((item): item is string => typeof item === 'string' && item.trim() !== '') : []
+  const bulletItems = bullets(data.bullets)
   const cardItems = cards(data.cards)
   const heading = layout === 'cards' ? text(data.title) : text(data.headline)
 
@@ -46,6 +68,11 @@ export default function TextBox({ data }: { data: TextBoxData }) {
                 </div>
                 {text(card.subtitle) && <p className="text-box__subtitle">{text(card.subtitle)}</p>}
                 {text(card.text) && <p className="text-box__card-text">{text(card.text)}</p>}
+                {text(card.deepLink) && onDeepLink && (
+                  <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(text(card.deepLink))}>
+                    {text(card.linkText) || 'View details'}
+                  </button>
+                )}
               </article>
             ))}
           </div>
@@ -55,10 +82,21 @@ export default function TextBox({ data }: { data: TextBoxData }) {
           {heading && <div className="text-box__headline">{heading}</div>}
           {bulletItems.length > 0 && (
             <ul className="text-box__bullets">
-              {bulletItems.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
+              {bulletItems.map((item, index) => (
+                <li key={`${item.text}-${index}`}>
+                  {item.deepLink && onDeepLink
+                    ? <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(item.deepLink!)}>{item.text}</button>
+                    : item.text}
+                </li>
+              ))}
             </ul>
           )}
         </>
+      )}
+      {text(data.deepLink) && onDeepLink && (
+        <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(text(data.deepLink))}>
+          {text(data.linkText) || 'View details'}
+        </button>
       )}
     </section>
   )

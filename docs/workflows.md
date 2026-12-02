@@ -74,6 +74,29 @@ parallel with SQL and legacy JSON pulls. It can add values to `context`, which `
 receives as `context`. The executor provides a guarded REST client and `tokens.get(key)`;
 see the workflow component's documentation for the complete API and example.
 
+### Jira accessor
+
+The JavaScript globals in `input.js`, `output.js`, `pulldata.js`, and test
+assertions include `jira.search(jql)`. It executes the JQL using the currently
+authenticated user's first personal Jira token. The token is never exposed to
+the script. The method returns an array of Jira issue objects (up to 100), or
+an object with an `error` string when no personal Jira token is configured or
+Jira rejects the request.
+
+```javascript
+var issues = jira.search('assignee = currentUser() AND statusCategory != Done');
+if (!Array.isArray(issues)) throw new Error(issues.error);
+
+({
+  openIssueCount: issues.length,
+  firstIssueKey: issues.length > 0 ? issues[0].key : ''
+})
+```
+
+Configure a Jira personal token under **Token Management** before calling the
+accessor. Jira applies that token's own permissions to the query, so workflows
+remain scoped to the user who invoked them.
+
 ### Workflow Query
 
 | Field | Type | Description |

@@ -4853,7 +4853,7 @@ func workflowRunStageHandler(exec *WorkflowExecutor) http.HandlerFunc {
 		}
 		switch req.Type {
 		case "js":
-			jsRes, err := runJS(req.Script, req.Globals)
+			jsRes, err := exec.runJS(r.Context(), req.Script, req.Globals)
 			if err != nil {
 				writeJSON(w, http.StatusOK, map[string]any{"error": err.Error(), "logs": jsRes.logs})
 				return

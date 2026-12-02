@@ -24,6 +24,7 @@ type WorkflowExecutor struct {
 	dataDB               *sql.DB
 	puller               *jsonPuller
 	tokenStore           database.WorkflowTokenStore
+	configStore          database.ConfigStore
 	allowPrivatePullJSON bool
 }
 
@@ -31,6 +32,9 @@ func NewWorkflowExecutor(dataDB *sql.DB, tokenStore ...database.WorkflowTokenSto
 	exec := &WorkflowExecutor{dataDB: dataDB, puller: newJSONPuller(false)}
 	if len(tokenStore) > 0 {
 		exec.tokenStore = tokenStore[0]
+		if store, ok := tokenStore[0].(database.ConfigStore); ok {
+			exec.configStore = store
+		}
 	}
 	return exec
 }
@@ -121,7 +125,7 @@ func (e *WorkflowExecutor) Execute(ctx context.Context, wf *database.WorkflowRow
 	}
 
 	// Stage 1: input transformation
-	jsRes, err := runJS(wf.InputScript, map[string]any{"input": input})
+	jsRes, err := e.runJS(ctx, wf.InputScript, map[string]any{"input": input})
 	tagLogs(jsRes.logs, "input_script")
 	if err != nil {
 		result.Stages = append(result.Stages, StageResult{Stage: "input_script", Error: err.Error()})
@@ -253,7 +257,7 @@ func (e *WorkflowExecutor) Execute(ctx context.Context, wf *database.WorkflowRow
 		result.Stages = append(result.Stages, sr)
 		outputInput["context"] = pulled.context
 	}
-	outRes, err := runJS(wf.OutputScript, outputInput)
+	outRes, err := e.runJS(ctx, wf.OutputScript, outputInput)
 	tagLogs(outRes.logs, "output_script")
 	if err != nil {
 		result.Stages = append(result.Stages, StageResult{Stage: "output_script", Error: err.Error()})
@@ -277,7 +281,17 @@ type jsResult struct {
 	logs   []LogEntry
 }
 
+func (e *WorkflowExecutor) runJS(ctx context.Context, script string, globals map[string]any) (*jsResult, error) {
+	return runJSWith(script, globals, func(vm *goja.Runtime) error {
+		return vm.Set("jira", e.jiraAPI(vm, ctx))
+	})
+}
+
 func runJS(script string, globals map[string]any) (*jsResult, error) {
+	return runJSWith(script, globals, nil)
+}
+
+func runJSWith(script string, globals map[string]any, setup func(*goja.Runtime) error) (*jsResult, error) {
 	vm := goja.New()
 	var logs []LogEntry
 	for k, v := range globals {
@@ -319,6 +333,11 @@ func runJS(script string, globals map[string]any) (*jsResult, error) {
 	err = vm.Set("console", console)
 	if err != nil {
 		return &jsResult{logs: logs}, fmt.Errorf("set console: %w", err)
+	}
+	if setup != nil {
+		if err := setup(vm); err != nil {
+			return &jsResult{logs: logs}, err
+		}
 	}
 
 	timer := time.AfterFunc(jsTimeout, func() { vm.Interrupt("script exceeded " + jsTimeout.String()) })
@@ -667,7 +686,7 @@ func (e *WorkflowExecutor) RunTests(ctx context.Context, wf *database.WorkflowRo
 			globals["result"] = output
 		}
 
-		jsRes, err := runJS(assertScript, globals)
+		jsRes, err := e.runJS(ctx, assertScript, globals)
 		if jsRes != nil {
 			for _, l := range jsRes.logs {
 				results[i].Logs = append(results[i].Logs, LogEntry{Level: l.Level, Message: l.Message, Stage: "assertion"})

@@ -73,6 +73,9 @@ func (e *WorkflowExecutor) runPullDataScript(ctx context.Context, script string,
 	if err := vm.Set("rest", e.restAPI(vm, ctx)); err != nil {
 		return nil, logs, fmt.Errorf("set rest: %w", err)
 	}
+	if err := vm.Set("jira", e.jiraAPI(vm, ctx)); err != nil {
+		return nil, logs, fmt.Errorf("set jira: %w", err)
+	}
 
 	timer := time.AfterFunc(jsTimeout, func() { vm.Interrupt("script exceeded " + jsTimeout.String()) })
 	defer timer.Stop()
@@ -80,6 +83,83 @@ func (e *WorkflowExecutor) runPullDataScript(ctx context.Context, script string,
 		return nil, logs, err
 	}
 	return data, logs, nil
+}
+
+func (e *WorkflowExecutor) jiraAPI(vm *goja.Runtime, ctx context.Context) map[string]func(goja.FunctionCall) goja.Value {
+	return map[string]func(goja.FunctionCall) goja.Value{
+		"search": func(call goja.FunctionCall) goja.Value {
+			issues, err := e.jiraSearch(ctx, strings.TrimSpace(call.Argument(0).String()))
+			if err != nil {
+				return vm.ToValue(map[string]any{"error": err.Error()})
+			}
+			return vm.ToValue(issues)
+		},
+	}
+}
+
+func (e *WorkflowExecutor) jiraSearch(ctx context.Context, jql string) ([]map[string]any, error) {
+	if jql == "" {
+		return nil, fmt.Errorf("JQL query is required")
+	}
+	ident, ok := identityFromContext(ctx)
+	if !ok || strings.TrimSpace(ident.Email) == "" {
+		return nil, fmt.Errorf("Jira queries require an authenticated user")
+	}
+	if e.configStore == nil {
+		return nil, fmt.Errorf("personal token storage is unavailable")
+	}
+	conn, err := personalConnection(ctx, e.configStore, ident.Email, "jira")
+	if err != nil {
+		return nil, err
+	}
+	if err := netguard.ValidateURL(conn.endpoint, e.allowPrivatePullJSON); err != nil {
+		return nil, fmt.Errorf("invalid personal Jira endpoint: %w", err)
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"jql":        jql,
+		"maxResults": 100,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode JQL query: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, jiraBaseURL(conn.endpoint)+"/rest/api/3/search/jql", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("build Jira request: %w", err)
+	}
+	req.SetBasicAuth(conn.username, conn.token)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+
+	client := netguard.Client(pullJSONTimeout, e.allowPrivatePullJSON, false)
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("query Jira: %w", err)
+	}
+	defer resp.Body.Close()
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, pullJSONMaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Jira response: %w", err)
+	}
+	if len(responseBody) > pullJSONMaxBytes {
+		return nil, fmt.Errorf("Jira response exceeds %d bytes", pullJSONMaxBytes)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("Jira search returned %d: %s", resp.StatusCode, strings.TrimSpace(string(responseBody)))
+	}
+	var result struct {
+		Issues []map[string]any `json:"issues"`
+	}
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return nil, fmt.Errorf("decode Jira response: %w", err)
+	}
+	if result.Issues == nil {
+		result.Issues = []map[string]any{}
+	}
+	return result.Issues, nil
 }
 
 func (e *WorkflowExecutor) tokenAPI(vm *goja.Runtime, ctx context.Context) map[string]func(goja.FunctionCall) goja.Value {

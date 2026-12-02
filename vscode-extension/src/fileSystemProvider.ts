@@ -386,6 +386,18 @@ export class WorkflowDiskProvider {
 	  "## External data (`pulldata.js`)",
 	  "`pulldata.js` runs in parallel with SQL and `pullJSONURL`. It receives `input`, a mutable `context`, `tokens.get(key)`, and `rest` (`get`, `post`, `put`, `patch`, `delete`, `request`). Values assigned to `context` are available to `output.js`.",
       "",
+      "## Jira accessor",
+      "",
+      "`jira.search(jql)` is available in `input.js`, `output.js`, `pulldata.js`, and test assertions. It uses the currently authenticated user's first personal Jira token without exposing that token to the script. It returns an array of up to 100 Jira issue objects, or `{error: string}` when no personal Jira token is configured or Jira rejects the query.",
+      "",
+      "```javascript",
+      "var issues = jira.search('assignee = currentUser() AND statusCategory != Done');",
+      "if (!Array.isArray(issues)) throw new Error(issues.error);",
+      "({openIssueCount: issues.length})",
+      "```",
+      "",
+      "Configure a Jira personal token in Token Management. Jira applies that token's permissions, so the workflow remains scoped to the invoking user.",
+      "",
     ];
 
     if (queries.length > 0) {

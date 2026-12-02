@@ -17,6 +17,9 @@ import TimelineDiagram from './TimelineDiagram'
 import DashboardDivider from './DashboardDivider'
 import TextBox, { type TextBoxData } from './TextBox'
 import { Portal } from '../Portal'
+import { sanitizeHtml } from '../sanitizeHtml'
+import { cleanDiagramLabel } from './diagramLabel'
+import { parseDeepLink, type DeepLinkTarget } from './deepLink'
 
 type DiagramType =
   | 'table' | 'barChart' | 'stats' | 'knots' | 'info'
@@ -59,11 +62,6 @@ interface ExtraBlock {
   data?: Record<string, Array<Record<string, unknown>>>
 }
 
-interface DeepLinkTarget {
-  endpoint: string
-  params: Record<string, string | string[]>
-}
-
 interface DeepLinkState {
   loading: boolean
   error: string | null
@@ -74,8 +72,6 @@ interface DeepLinkState {
   description: string | null
   documentationUrl: string | null
   warning: string | null
-  datalinks: DataLink[]
-  extraSources: ExtraSource[]
 }
 
 function documentationURL(response: Record<string, unknown>, label: string | null, description: string | null): string | null {
@@ -88,26 +84,6 @@ function documentationURL(response: Record<string, unknown>, label: string | nul
   try {
     const url = new URL(linked)
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
-  } catch {
-    return null
-  }
-}
-
-export function parseDeepLink(value: string): DeepLinkTarget | null {
-  try {
-    const url = new URL(value)
-    if (
-      url.protocol !== 'metric:'
-      || url.host !== ''
-      || url.hash !== ''
-      || !/^\/workflows\/(?:staging|production)\/[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(url.pathname)
-    ) return null
-    const params = Object.create(null) as Record<string, string | string[]>
-    for (const [key, value] of url.searchParams) {
-      const current = params[key]
-      params[key] = current === undefined ? value : Array.isArray(current) ? [...current, value] : [current, value]
-    }
-    return { endpoint: url.pathname, params }
   } catch {
     return null
   }
@@ -200,11 +176,13 @@ function renderDiagramContent(
 function DeepLinkDrawer({
   target,
   requestBody,
+  standardRequestBody,
   onClose,
   onDeepLink,
 }: {
   target: DeepLinkTarget
   requestBody: Record<string, unknown>
+  standardRequestBody: Record<string, unknown>
   onClose: () => void
   onDeepLink: (href: string) => void
 }) {
@@ -218,12 +196,21 @@ function DeepLinkDrawer({
     description: null,
     documentationUrl: null,
     warning: null,
-    datalinks: [],
-    extraSources: [],
   })
   const [reload, setReload] = useState(0)
+  const [lineControlValues, setLineControlValues] = useState<Record<string, LineControlValue>>({})
   const [helpVisible, setHelpVisible] = useState(false)
   const [helpPosition, setHelpPosition] = useState({ top: 0, left: 0 })
+  const drawerRef = useRef<HTMLElement | null>(null)
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const drawerRequest = useMemo(() => {
+    const request = { ...requestBody }
+    for (const [key, value] of Object.entries(lineControlValues)) {
+      if (!(key in standardRequestBody)) request[key] = value
+    }
+    return request
+  }, [lineControlValues, requestBody, standardRequestBody])
 
   const showHelp = useCallback((event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -243,10 +230,8 @@ function DeepLinkDrawer({
       description: null,
       documentationUrl: null,
       warning: null,
-      datalinks: [],
-      extraSources: [],
     })
-    fetchDiagramData(target.endpoint, requestBody, controller.signal)
+    fetchDiagramData(target.endpoint, drawerRequest, controller.signal)
       .then(result => {
         if (controller.signal.aborted) return
         const jsonData = typeof result === 'string' ? JSON.parse(result) : result
@@ -274,8 +259,6 @@ function DeepLinkDrawer({
           description,
           documentationUrl: documentationURL(resp, label, description),
           warning: typeof resp.warning === 'string' ? resp.warning : null,
-          datalinks: Array.isArray(resp.datalinks) ? resp.datalinks as DataLink[] : [],
-          extraSources: extractExtraSources(data),
         })
       })
       .catch(error => {
@@ -284,22 +267,45 @@ function DeepLinkDrawer({
         }
       })
     return () => controller.abort()
-  }, [target, requestBody, reload])
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [drawerRequest, reload, target])
 
   useEffect(() => setHelpVisible(false), [target])
+
+  useEffect(() => {
+    closeButtonRef.current?.focus()
+  }, [])
+
+  const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      event.nativeEvent.stopImmediatePropagation()
+      onClose()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const focusable = drawerRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )
+    if (!focusable || focusable.length === 0) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }, [onClose])
+
+  const cleanLabel = cleanDiagramLabel(state.label)
 
   return (
     <Portal>
       <div className="deep-link-overlay" onClick={onClose}>
-        <aside className="deep-link-drawer" role="dialog" aria-modal="true" aria-label="Metric details" onClick={event => event.stopPropagation()}>
+        <aside ref={drawerRef} className="deep-link-drawer" role="dialog" aria-modal="true" aria-label="Metric details" onClick={event => event.stopPropagation()} onKeyDown={handleKeyDown}>
           <div className="deep-link-drawer__header">
-            <span>{state.label || 'Metric details'}</span>
+            {cleanLabel ? <span dangerouslySetInnerHTML={{ __html: sanitizeHtml(cleanLabel) }} /> : <span>Metric details</span>}
             <div className="deep-link-drawer__actions">
               {(state.description || state.documentationUrl) && (
                 state.documentationUrl ? (
@@ -333,7 +339,7 @@ function DeepLinkDrawer({
                 )
               )}
               <button type="button" className="deep-link-drawer__reload" title="Reload metric" aria-label="Reload metric" onClick={() => setReload(value => value + 1)}>&#x21bb;</button>
-              <button type="button" className="deep-link-drawer__close" aria-label="Close metric details" onClick={onClose}>&times;</button>
+              <button ref={closeButtonRef} type="button" className="deep-link-drawer__close" aria-label="Close metric details" onClick={onClose}>&times;</button>
             </div>
           </div>
           {helpVisible && (state.description || state.documentationUrl) && (
@@ -357,7 +363,13 @@ function DeepLinkDrawer({
             <div className="deep-link-drawer__status">No data available for this time period</div>
           ) : state.data !== null && state.type && (
             <div className="deep-link-drawer__content">
-              {renderDiagramContent(state.type, state.data, undefined, undefined, onDeepLink)}
+              {renderDiagramContent(
+                state.type,
+                state.data,
+                lineControlValues,
+                (param, value) => setLineControlValues(values => ({ ...values, [param]: value })),
+                onDeepLink,
+              )}
             </div>
           )}
         </aside>
@@ -383,10 +395,20 @@ export default function DiagramGrid({
   const [typeParams, setTypeParams] = useState<TypeParams | null>(needsTypeParams ? null : NO_TYPE_PARAMS)
   const [lastCollectedAt, setLastCollectedAt] = useState<string | null | undefined>(undefined)
   const [deepLink, setDeepLink] = useState<DeepLinkTarget | null>(null)
+  const deepLinkTriggerRef = useRef<HTMLElement | null>(null)
 
   const handleDeepLink = useCallback((href: string) => {
     const target = parseDeepLink(href)
-    if (target) setDeepLink(target)
+    if (!target) return
+    if (deepLink === null && document.activeElement instanceof HTMLElement) {
+      deepLinkTriggerRef.current = document.activeElement
+    }
+    setDeepLink(target)
+  }, [deepLink])
+
+  const closeDeepLink = useCallback(() => {
+    setDeepLink(null)
+    requestAnimationFrame(() => deepLinkTriggerRef.current?.focus())
   }, [])
 
   const deepLinkRequest = useMemo(
@@ -576,10 +598,12 @@ export default function DiagramGrid({
 
   useEffect(() => {
     if (!expandedId) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setExpandedId(null) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && deepLink === null) setExpandedId(null)
+    }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [expandedId])
+  }, [deepLink, expandedId])
 
   if (!dashboard.diagrams?.length) {
     return <div className="dashboard-empty">No diagrams configured for this dashboard.</div>
@@ -669,9 +693,11 @@ export default function DiagramGrid({
 
       {deepLink && deepLinkRequest && (
         <DeepLinkDrawer
+          key={JSON.stringify(deepLink)}
           target={deepLink}
           requestBody={deepLinkRequest}
-          onClose={() => setDeepLink(null)}
+          standardRequestBody={body}
+          onClose={closeDeepLink}
           onDeepLink={handleDeepLink}
         />
       )}

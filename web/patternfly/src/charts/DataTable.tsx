@@ -1,4 +1,5 @@
 import { Fragment, useMemo } from 'react'
+import { isDeepLink } from './deepLink'
 
 interface TableData {
   columns?: string[]
@@ -45,7 +46,7 @@ function cellLink(raw: unknown): string | null {
 function cellDeepLink(raw: unknown): string | null {
   if (typeof raw !== 'object' || raw === null) return null
   const href = (raw as { deepLink?: unknown }).deepLink
-  return typeof href === 'string' ? href : null
+  return isDeepLink(href) ? href : null
 }
 
 function cellLines(raw: unknown): Array<{ text: string; format?: CellFormat }> {

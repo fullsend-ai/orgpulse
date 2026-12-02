@@ -39,7 +39,7 @@ function bullets(value: unknown): TextBoxLink[] {
     if (item && typeof item === 'object') {
       const link = item as TextBoxLink
       const label = text(link.text)
-      if (label) return [{ text: label, ...(text(link.deepLink) ? { deepLink: text(link.deepLink) } : {}) }]
+      if (label) return [{ text: label, ...(isDeepLink(link.deepLink) ? { deepLink: link.deepLink } : {}) }]
     }
     return []
   })
@@ -52,7 +52,7 @@ export default function TextBox({ data, onDeepLink }: { data: TextBoxData; onDee
   const cardItems = cards(data.cards)
   const heading = layout === 'cards' ? text(data.title) : text(data.headline)
 
-  if (!heading && bulletItems.length === 0 && cardItems.length === 0) return null
+  if (!heading && bulletItems.length === 0 && cardItems.length === 0 && !isDeepLink(data.deepLink)) return null
 
   return (
     <section className={`text-box text-box--${layout} text-box--${tone}`} aria-label={`${tone} message${heading ? `: ${heading}` : ''}`}>
@@ -68,8 +68,8 @@ export default function TextBox({ data, onDeepLink }: { data: TextBoxData; onDee
                 </div>
                 {text(card.subtitle) && <p className="text-box__subtitle">{text(card.subtitle)}</p>}
                 {text(card.text) && <p className="text-box__card-text">{text(card.text)}</p>}
-                {text(card.deepLink) && onDeepLink && (
-                  <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(text(card.deepLink))}>
+                {isDeepLink(card.deepLink) && onDeepLink && (
+                  <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(card.deepLink!)}>
                     {text(card.linkText) || 'View details'}
                   </button>
                 )}
@@ -93,11 +93,12 @@ export default function TextBox({ data, onDeepLink }: { data: TextBoxData; onDee
           )}
         </>
       )}
-      {text(data.deepLink) && onDeepLink && (
-        <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(text(data.deepLink))}>
+      {isDeepLink(data.deepLink) && onDeepLink && (
+        <button type="button" className="text-box__deep-link" onClick={() => onDeepLink(data.deepLink!)}>
           {text(data.linkText) || 'View details'}
         </button>
       )}
     </section>
   )
 }
+import { isDeepLink } from './deepLink'

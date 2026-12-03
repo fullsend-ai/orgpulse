@@ -32,15 +32,16 @@ type FederationTarget struct {
 }
 
 type FederationConfig struct {
-	GatewayURL   string
-	UIOrigin     string
-	Targets      map[string]FederationTarget
-	DemoEnabled  bool
-	host         string
-	gatewayPath  string
-	signer       federationSigner
-	enabled      bool
-	allowPrivate bool
+	GatewayURL         string
+	UIOrigin           string
+	Targets            map[string]FederationTarget
+	DemoEnabled        bool
+	host               string
+	gatewayPath        string
+	gatewayEscapedPath string
+	signer             federationSigner
+	enabled            bool
+	allowPrivate       bool
 }
 
 type federationSigner struct {
@@ -104,14 +105,15 @@ func LoadFederationConfig(gatewayURL, uiOrigin, signingKey, targetsJSON string, 
 	public := ed25519.PrivateKey(private).Public().(ed25519.PublicKey)
 	sum := sha256.Sum256(public)
 	return FederationConfig{
-		GatewayURL:   gateway.String(),
-		UIOrigin:     ui.String(),
-		Targets:      byID,
-		DemoEnabled:  demoEnabled,
-		host:         gateway.Hostname(),
-		gatewayPath:  gateway.EscapedPath(),
-		enabled:      true,
-		allowPrivate: allowPrivate,
+		GatewayURL:         gateway.String(),
+		UIOrigin:           ui.String(),
+		Targets:            byID,
+		DemoEnabled:        demoEnabled,
+		host:               gateway.Hostname(),
+		gatewayPath:        gateway.Path,
+		gatewayEscapedPath: gateway.EscapedPath(),
+		enabled:            true,
+		allowPrivate:       allowPrivate,
 		signer: federationSigner{
 			private: ed25519.PrivateKey(private),
 			public:  public,
@@ -177,7 +179,7 @@ func federationHostRouter(main, federation http.Handler, cfg FederationConfig) h
 				stripped.URL.Path = "/"
 			}
 			if r.URL.RawPath != "" {
-				stripped.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, cfg.gatewayPath)
+				stripped.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, cfg.gatewayEscapedPath)
 				if stripped.URL.RawPath == "" {
 					stripped.URL.RawPath = "/"
 				}
@@ -462,11 +464,15 @@ func federationResourcePath(r *http.Request, dashboardID int64, token string) (s
 
 func redactFederationPath(path string) string {
 	parts := strings.Split(path, "/")
-	if len(parts) < 4 || parts[1] != "f" {
-		return path
+	for i := 1; i+2 < len(parts); i++ {
+		if parts[i] == "f" && parts[i+1] != "" && parts[i+2] != "" {
+			if _, err := strconv.ParseInt(parts[i+1], 10, 64); err == nil {
+				parts[i+2] = "[redacted]"
+				return strings.Join(parts, "/")
+			}
+		}
 	}
-	parts[3] = "[redacted]"
-	return strings.Join(parts, "/")
+	return path
 }
 
 func federationUpstreamURL(rawBase, resourcePath, escapedResourcePath, rawQuery string) (*url.URL, error) {

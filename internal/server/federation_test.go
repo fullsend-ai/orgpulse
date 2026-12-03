@@ -255,4 +255,34 @@ func TestRedactFederationPath(t *testing.T) {
 	if got := redactFederationPath("/f/7/frame-token/assets/app.js"); got != "/f/7/[redacted]/assets/app.js" {
 		t.Fatalf("redacted path = %q", got)
 	}
+	if got := redactFederationPath("/federation/f/7/frame-token/assets/app.js"); got != "/federation/f/7/[redacted]/assets/app.js" {
+		t.Fatalf("redacted prefixed path = %q", got)
+	}
+}
+
+func TestFederationHostAcceptsEncodedGatewayPath(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{1}, ed25519.SeedSize)))
+	cfg, err := LoadFederationConfig(
+		"https://federation.example.test/fed%65ration",
+		"https://dashboard.example.test",
+		key,
+		`[{"id":"delivery","upstream_url":"https://remote.example.test","audience":"delivery-service","token_key":"delivery-service"}]`,
+		true,
+		false,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := database.NewMemStore()
+	srv := New(0, false, fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}, nil, store, nil, FrontendConfig{
+		TestMode:   true,
+		TestEmail:  "user@example.test",
+		Federation: cfg,
+	}, nil, AIAssistConfig{}, nil, nil, "")
+	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/fed%65ration/f/bootstrap?return=%2F", nil)
+	response := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+	}
 }

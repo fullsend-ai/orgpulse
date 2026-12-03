@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1320" viewBox="0 0 1600 1320" role="img" aria-labelledby="title desc">
+  <title id="title">Dashboard Federation Interaction Overview</title>
+  <desc id="desc">A sequence diagram showing an OrgPulse user opening a federated dashboard, the federation gateway proxying content, and the remote service validating a signed delegation token.</desc>
+  <defs>
+    <marker id="request-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0066cc"/>
+    </marker>
+    <marker id="response-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4f5255"/>
+    </marker>
+    <style>
+      .title { font: 700 34px Arial, sans-serif; fill: #151515; }
+      .actor { fill: #fff; stroke: #6a6e73; stroke-width: 2; rx: 10; }
+      .gateway { fill: #eef7f7; stroke: #007a78; stroke-width: 3; rx: 10; }
+      .remote { fill: #eef5fc; stroke: #0066cc; stroke-width: 3; rx: 10; }
+      .heading { font: 700 20px Arial, sans-serif; fill: #151515; text-anchor: middle; }
+      .subheading { font: 15px Arial, sans-serif; fill: #4f5255; text-anchor: middle; }
+      .message { font: 16px Arial, sans-serif; fill: #151515; text-anchor: middle; }
+      .secure { font: 700 15px Arial, sans-serif; fill: #007a78; text-anchor: middle; }
+      .note { font: 15px Arial, sans-serif; fill: #4f5255; text-anchor: middle; }
+      .frame { fill: #f8f8f8; stroke: #6a6e73; stroke-width: 2; rx: 8; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1320" fill="#fff"/>
+  <rect x="55" y="95" width="210" height="84" class="actor"/>
+  <text x="160" y="130" class="heading">User Browser</text>
+  <text x="160" y="157" class="subheading">OrgPulse user</text>
+
+  <rect x="325" y="95" width="220" height="84" class="actor"/>
+  <text x="435" y="130" class="heading">OrgPulse UI</text>
+  <text x="435" y="157" class="subheading">dashboard.example.com</text>
+
+  <rect x="650" y="95" width="250" height="84" class="gateway"/>
+  <text x="775" y="130" class="heading">Federation Gateway</text>
+  <text x="775" y="157" class="subheading">federation.dashboard.example.com</text>
+
+  <rect x="980" y="95" width="240" height="84" class="remote"/>
+  <text x="1100" y="130" class="heading">Federated Service</text>
+  <text x="1100" y="157" class="subheading">remote HTML and API</text>
+
+  <rect x="1295" y="95" width="210" height="84" class="actor"/>
+  <text x="1400" y="130" class="heading">OrgPulse JWKS</text>
+  <text x="1400" y="157" class="subheading">public signing keys</text>
+
+  <path d="M160 179 V1230 M435 179 V1230 M775 179 V1230 M1100 179 V1230 M1400 179 V1230" fill="none" stroke="#8a8d90" stroke-width="2" stroke-dasharray="8 7"/>
+  <rect x="768" y="405" width="14" height="770" fill="#bfe3e2" stroke="#007a78"/>
+  <rect x="1093" y="805" width="14" height="310" fill="#cfe4fb" stroke="#0066cc"/>
+
+  <text x="298" y="230" class="message">1. Open selected dashboard</text>
+  <path d="M160 260 H425" fill="none" stroke="#0066cc" stroke-width="3" marker-end="url(#request-arrow)"/>
+
+  <path d="M435 350 H170" fill="none" stroke="#4f5255" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#response-arrow)"/>
+  <text x="302" y="382" class="message">2. Dashboard page and federation login redirect</text>
+
+  <text x="468" y="420" class="message">3. Top-level /f/bootstrap; oauth login as needed</text>
+  <path d="M160 450 H765" fill="none" stroke="#0066cc" stroke-width="3" marker-end="url(#request-arrow)"/>
+
+  <text x="468" y="710" class="message">4. Load iframe with dashboard-bound token</text>
+  <path d="M160 740 H765" fill="none" stroke="#0066cc" stroke-width="3" marker-end="url(#request-arrow)"/>
+
+  <text x="938" y="800" class="secure">5. Proxy request</text>
+  <text x="938" y="825" class="secure">service credential + signed delegation JWT</text>
+  <path d="M775 855 H1090" fill="none" stroke="#007a78" stroke-width="3" marker-end="url(#request-arrow)"/>
+
+  <text x="1250" y="915" class="secure">6. Fetch signing key (cached)</text>
+  <path d="M1100 945 H1390" fill="none" stroke="#007a78" stroke-width="3" marker-end="url(#request-arrow)"/>
+
+  <path d="M1400 1020 H1110" fill="none" stroke="#4f5255" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#response-arrow)"/>
+  <text x="1255" y="1052" class="message">Public key set</text>
+
+  <path d="M1100 1100 H785" fill="none" stroke="#4f5255" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#response-arrow)"/>
+  <text x="942" y="1132" class="message">7. Rendered HTML response</text>
+
+  <path d="M775 1180 H170" fill="none" stroke="#4f5255" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#response-arrow)"/>
+  <text x="468" y="1212" class="message">8. Proxied HTML, CSS, and JavaScript</text>
+
+  <rect x="120" y="1255" width="1360" height="45" class="frame"/>
+  <text x="800" y="1284" class="note">Follow-up asset and API calls repeat steps 4–8; the gateway issues a fresh delegation token for every upstream request.</text>
+</svg>

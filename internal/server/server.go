@@ -41,7 +41,8 @@ type FrontendConfig struct {
 	Membership           authz.Directory `json:"-"`
 	// AllowPrivateEndpoints lets user-supplied endpoints resolve to private
 	// addresses (allowed unless DEVLAKE_BLOCK_PRIVATE_ENDPOINTS is set).
-	AllowPrivateEndpoints bool `json:"-"`
+	AllowPrivateEndpoints bool             `json:"-"`
+	Federation            FederationConfig `json:"-"`
 }
 
 func (fc FrontendConfig) AuthConfig() AuthConfig {
@@ -106,6 +107,10 @@ func New(port int, enablePprof bool, staticFS fs.FS, store database.Store, mysql
 			mux.Handle("POST /api/v1/ai/generate", requireAdmin(mysqlStore, authCfg, az)(aiAssistHandler(aiCfg)))
 		}
 		mux.HandleFunc("POST /api/v1/ai/analytics", aiAnalyticsHandler())
+		if frontendCfg.Federation.Enabled() {
+			auth := requireAuth(mysqlStore, authCfg, az)
+			mux.Handle("GET /api/v1/federation/iframe-token/{id}", auth(federationFrameTokenHandler(mysqlStore, frontendCfg.Federation)))
+		}
 	}
 
 	if enablePprof {
@@ -131,10 +136,24 @@ func New(port int, enablePprof bool, staticFS fs.FS, store database.Store, mysql
 		mux.HandleFunc("POST /workflows/production/{name}", proxy)
 	}
 
+	handler := http.Handler(mux)
+	if frontendCfg.Federation.Enabled() {
+		if frontendCfg.Federation.DemoEnabled {
+			mux.HandleFunc("GET /federation-demo", federationDemoHandler(frontendCfg.Federation))
+			mux.HandleFunc("GET /federation-demo/{path...}", federationDemoHandler(frontendCfg.Federation))
+		}
+		federationMux := http.NewServeMux()
+		auth := requireAuth(mysqlStore, authCfg, az)
+		federationMux.Handle("GET /f/bootstrap", auth(federationBootstrapHandler(frontendCfg.Federation)))
+		federationMux.Handle("/f/{id}/{token}/{path...}", auth(federationProxyHandler(mysqlStore, frontendCfg.Federation)))
+		federationMux.HandleFunc("GET /.well-known/jwks.json", federationJWKSHandler(frontendCfg.Federation))
+		handler = federationHostRouter(mux, federationMux, frontendCfg.Federation)
+	}
+
 	return &Server{
 		srv: &http.Server{
 			Addr:              fmt.Sprintf(":%d", port),
-			Handler:           middlewareChain(mux),
+			Handler:           middlewareChain(handler, frontendCfg.Federation),
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       2 * time.Minute,
 			WriteTimeout:      10 * time.Minute,
@@ -152,8 +171,12 @@ func (s *Server) Handler() http.Handler {
 // Order matters: CORS and security headers must survive an early rejection by
 // the body cap or the CSRF guard, and logging wraps the request ID so it can
 // report it.
-func middlewareChain(mux http.Handler) http.Handler {
-	return corsMiddleware(securityHeaders(http.MaxBytesHandler(withLogging(withRequestID(crossOriginProtection(mux))), maxRequestBody)))
+func middlewareChain(mux http.Handler, federation ...FederationConfig) http.Handler {
+	var cfg FederationConfig
+	if len(federation) > 0 {
+		cfg = federation[0]
+	}
+	return corsMiddleware(securityHeaders(http.MaxBytesHandler(withLogging(withRequestID(crossOriginProtection(mux))), maxRequestBody), cfg))
 }
 
 func (s *Server) Run(ctx context.Context) error {
@@ -204,12 +227,19 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 
 	"img-src 'self' data: https: http:; font-src 'self' data:; connect-src *; " +
 	"frame-src https: http:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 
-func securityHeaders(next http.Handler) http.Handler {
+const federationContentSecurityPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors "
+
+func securityHeaders(next http.Handler, federation FederationConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		if federation.Enabled() && federation.isGatewayHost(r.Host) {
+			h.Set("Content-Security-Policy", federationContentSecurityPolicy+federation.UIOrigin)
+		} else {
+			h.Set("Content-Security-Policy", contentSecurityPolicy)
+			h.Set("X-Frame-Options", "SAMEORIGIN")
+		}
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		next.ServeHTTP(w, r)
 	})
@@ -340,12 +370,13 @@ func frontendConfigHandler(cfg FrontendConfig, store database.ConfigStore, authC
 	return func(w http.ResponseWriter, r *http.Request) {
 		type response struct {
 			FrontendConfig
-			UserEmail string   `json:"user_email"`
-			UserName  string   `json:"user_name"`
-			IsAdmin   bool     `json:"is_admin"`
-			Roles     []string `json:"roles"`
+			UserEmail            string   `json:"user_email"`
+			UserName             string   `json:"user_name"`
+			IsAdmin              bool     `json:"is_admin"`
+			Roles                []string `json:"roles"`
+			FederationGatewayURL string   `json:"federation_gateway_url,omitempty"`
 		}
-		resp := response{FrontendConfig: cfg}
+		resp := response{FrontendConfig: cfg, FederationGatewayURL: cfg.Federation.GatewayURL}
 		id, _ := authenticateRequest(r, store, authCfg)
 		resp.UserName = id.Username
 		resp.UserEmail = id.Email

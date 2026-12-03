@@ -29,6 +29,11 @@ All configuration is via environment variables.
 | `AUTH_TEST_GROUPS` | no | — | Comma-separated Rover groups for the `AUTH_TEST_MODE` identity. Used when no membership file is mounted |
 | `ROVER_GROUPS_CSV` | no | — | Path to one Rover membership CSV, or a directory of them. A Rover export has no group column; the group name is the filename without `.csv`. Reloaded when the files change. Do not commit a real export |
 | `OPERATOR_ROVER_GROUPS` | no | — | Comma-separated Rover groups that can see and update every configured org, including Rover groups. Operators are not platform admins |
+| `FEDERATION_GATEWAY_URL` | no* | — | Public origin for the federation Route, for example `https://federation.dashboard.example.com` |
+| `FEDERATION_UI_ORIGIN` | no* | — | Public OrgPulse UI origin allowed to frame the federation Route |
+| `FEDERATION_SIGNING_KEY` | no* | — | Base64-encoded 32-byte Ed25519 seed or 64-byte private key used to sign remote-user delegation tokens; generate a seed with `openssl rand -base64 32` |
+| `FEDERATION_TARGETS` | no* | — | JSON allowlist of federation targets: `id`, `upstream_url`, `audience`, and a workflow-token `token_key` |
+| `FEDERATION_DEMO_ENABLED` | no | `false` | Enable the `/federation-demo` staging test page |
 | `PUBLIC_API_URL` | no | — | External base URL for programmatic API access, shown next to API keys in Admin → API Keys. When unset, a host named `devlake-dashboard…` is shown as `devlake-dashboard-api…` |
 | `AI_ANALYTICS_URL` | no§ | — | AI endpoint for per-element analysis (receives JSON, returns HTML) |
 | `AI_SUMMARY_URL` | no§ | — | AI endpoint for executive summary (receives JSON, returns HTML) |
@@ -44,6 +49,10 @@ All configuration is via environment variables.
  †All three of `DASHBOARD_DB_USER`, `DASHBOARD_DB_PASSWORD`, and `DASHBOARD_DB_NAME` must be set to enable the configuration database. The schema is **not** auto-created — run `make migrate` (or the pre-deploy Job in production) first; see [docs/migrations.md](docs/migrations.md). API keys are optional and reserved for headless/scripted programmatic access (e.g. CI pipelines, curl, external scripts); browser users in OpenShift/production are authenticated via OAuth proxy and `ADMIN_USERS`, and in local dev via `AUTH_TEST_MODE` / `DEV_ADMIN_OVERRIDE`. Set `DASHBOARD_ADMIN_API_KEY` only if you need to bootstrap a static key for programmatic access on first run.
 
 §All four of `AI_ANALYTICS_URL`, `AI_SUMMARY_URL`, `SMTP_HOST`, and `SMTP_FROM` plus a configured database are required to enable the report service (`POST /sendreport`). Without them, the endpoint returns 503.
+
+*All four federation variables are required to enable dashboard federation. The
+deployment must expose `FEDERATION_GATEWAY_URL` through the same oauth-proxy as
+the UI, add its OAuth callback URI, and route it to the OrgPulse Service.
 
 ‖The dashboard trusts `X-Forwarded-User`/`X-Forwarded-Email` headers set by a fronting `ose-oauth-proxy-rhel9` sidecar as proof of an authenticated browser session for `/api/v1/*` — this is only safe when the app is reachable *exclusively* through the proxy's port, never directly via the Service/Route. Without a proxy in front (and without `AUTH_TEST_MODE`), CRUD features require a static API key instead. `X-Forwarded-Email` isn't guaranteed to be populated by every OpenShift OAuth identity provider; code that reads it tolerates it being empty.
 
@@ -63,9 +72,13 @@ The management server (default `:9090`) exposes:
 | `/api/products` | Product config as JSON (only when DB is configured) |
 | `/api/teams` | Team config as JSON (only when DB is configured) |
 | `/api/v1/*` | REST API for CRUD operations (requires an API key, or a proxy-forwarded identity; only when DB is configured) |
+| `/api/v1/federation/iframe-token/{id}` | Short-lived, dashboard-scoped iframe token for federated dashboards |
+| `/f/bootstrap`, `/f/{id}/{token}/*` | Federation-host login bootstrap and proxied remote dashboard resources |
+| `/.well-known/jwks.json` | Federation-host public keys for remote delegation-token validation |
+| `/federation-demo` | Optional staging-only remote-service simulator |
 | `/debug/pprof/*` | Go pprof (only when `ENABLE_PPROF=true`) |
 
-See [`docs/rest-api.md`](docs/rest-api.md) for the REST API, [`docs/orgpulse-user-guide.md`](docs/orgpulse-user-guide.md) for onboarding and metrics, and [`docs/dashboard/ai-analytics-system-prompt.md`](docs/dashboard/ai-analytics-system-prompt.md) for the AI analytics prompt.
+See [`docs/rest-api.md`](docs/rest-api.md) for the REST API, [`docs/dashboard-federation.md`](docs/dashboard-federation.md) for dashboard federation, [`docs/orgpulse-user-guide.md`](docs/orgpulse-user-guide.md) for onboarding and metrics, and [`docs/dashboard/ai-analytics-system-prompt.md`](docs/dashboard/ai-analytics-system-prompt.md) for the AI analytics prompt.
 
 ## Development
 

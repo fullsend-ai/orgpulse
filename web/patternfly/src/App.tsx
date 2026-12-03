@@ -5,6 +5,7 @@ import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { TopBar, type TimeRange } from './TopBar'
 import DiagramGrid from './charts/DiagramGrid'
 import { ExternalDashboard } from './ExternalDashboard'
+import { FederatedDashboard } from './FederatedDashboard'
 import { usesRepoFilter, usesTimeRange } from './charts/diagramRequest'
 import { SYSTEM_FULLSEND_DASHBOARD_ID, dashboardDropdownDefaultValue, dashboardDropdowns, dashboardDropdownValue, isSystemFullsendDashboard } from './systemDashboards'
 import {
@@ -32,6 +33,7 @@ const MyContributions = lazy(() => import('./MyContributions'))
 const QuickLinks = lazy(() => import('./QuickLinks'))
 
 const INIT_PARAMS = new URLSearchParams(window.location.search)
+const INITIAL_FEDERATION_READY = INIT_PARAMS.get('federation_ready') === '1'
 
 function validDate(value: string | null): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
@@ -124,6 +126,7 @@ export function App() {
   const [settingsClosing, setSettingsClosing] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminClosing, setAdminClosing] = useState(false)
+  const [federationReady] = useState(INITIAL_FEDERATION_READY)
 
   const closeSettings = () => {
     setSettingsClosing(true)
@@ -332,6 +335,7 @@ export function App() {
   const isProductDashboard = currentDashboard?.type === 'product-dashboard'
   const isStationUsage = currentDashboard?.type === 'station-usage'
   const isExternalDashboard = currentDashboard?.type === 'external'
+  const isFederatedDashboard = currentDashboard?.type === 'federated'
   const isOrgDashboard = currentDashboard?.type === 'org-dashboard'
   const isAggregateDashboard = isProductDashboard || isOrgDashboard
   const usesRepos = !isStationUsage && !isIssueDashboard && usesRepoFilter(currentDashboard?.type)
@@ -437,7 +441,7 @@ export function App() {
           onTimeRangeChange={setTimeRange}
           onCustomRangeApply={(from, to) => { setCustomFrom(from); setCustomTo(to) }}
           timeRangeEnabled={!!currentDashboard && usesTimeRange(currentDashboard.type)}
-          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard}
+          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard && !isFederatedDashboard}
           scopeEnabled={!isSystemFullsend}
         />
         {!scopeReady ? (
@@ -468,9 +472,11 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <div className={`dashboard-content${isExternalDashboard ? ' dashboard-content--external' : ''}`}>
+              <div className={`dashboard-content${isExternalDashboard || isFederatedDashboard ? ' dashboard-content--external' : ''}`}>
                 {isExternalDashboard ? (
                   <ExternalDashboard dashboard={currentDashboard} />
+                ) : isFederatedDashboard ? (
+                  <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} ready={federationReady} />
                 ) : isSystemFullsend ? (
                   <div className="content-filter-bar">
                     {configuredDropdowns.map(dropdown => {

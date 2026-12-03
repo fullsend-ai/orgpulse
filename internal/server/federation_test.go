@@ -92,7 +92,7 @@ func TestFederationDemoValidatesDelegation(t *testing.T) {
 		OwnerID:     "system",
 		DashboardID: "delivery",
 	}
-	delegation, err := cfg.signer.sign(Identity{Email: "user@example.test"}, dashboard, cfg.Targets["delivery"])
+	delegation, err := cfg.signer.sign(Identity{Email: "user@example.test"}, dashboard, cfg.Targets["delivery"], "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if r.URL.Path != "/dashboard/assets/app.js" {
+		if r.URL.Path != "/dashboard/" && r.URL.Path != "/dashboard/assets/app.js" {
 			t.Errorf("upstream path = %q", r.URL.Path)
 		}
 		w.Header().Set("Set-Cookie", "remote=secret")
@@ -189,7 +189,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 		t.Fatalf("decode frame token: %v", err)
 	}
 
-	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js?federation_view=team-tracker%3A%3Aorg-dashboard", nil)
+	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/?federation_view=team-tracker%3A%3Areports", nil)
 	response := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -204,6 +204,13 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	if federationView != "team-tracker::org-dashboard" {
 		t.Fatalf("federation view = %q", federationView)
 	}
+	claims, err := cfg.signer.verify(delegation)
+	if err != nil {
+		t.Fatalf("verify delegation: %v", err)
+	}
+	if claims.View != "team-tracker::org-dashboard" {
+		t.Fatalf("delegation view = %q", claims.View)
+	}
 	if response.Header().Get("Set-Cookie") != "" {
 		t.Fatal("upstream cookie leaked to browser")
 	}
@@ -212,6 +219,17 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	}
 	if response.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("Cache-Control = %q", response.Header().Get("Cache-Control"))
+	}
+
+	federationView = ""
+	assetRequest := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js?federation_view=team-tracker%3A%3Areports", nil)
+	assetResponse := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(assetResponse, assetRequest)
+	if assetResponse.Code != http.StatusOK {
+		t.Fatalf("asset status = %d: %s", assetResponse.Code, assetResponse.Body.String())
+	}
+	if federationView != "" {
+		t.Fatalf("asset federation view = %q", federationView)
 	}
 
 	postRequest := httptest.NewRequest(http.MethodPost, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/api/action", strings.NewReader(`{"action":"save"}`))

@@ -117,6 +117,9 @@ func TestValidateFederatedDashboardConfig(t *testing.T) {
 	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":" "}`)); got != federationViewInvalid {
 		t.Errorf("empty federation view = %q", got)
 	}
+	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":5}`)); got != federationViewInvalid {
+		t.Errorf("invalid federation view = %q", got)
+	}
 	if got := validateDashboardDiagrams("federated", []database.DiagramRow{{Position: 1, Type: "json"}}); got != "federated dashboards cannot have diagrams" {
 		t.Errorf("federated diagrams = %q", got)
 	}

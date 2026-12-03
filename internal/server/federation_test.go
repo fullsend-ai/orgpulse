@@ -274,6 +274,16 @@ func TestFederationUpstreamPreservesEscapedPath(t *testing.T) {
 	}
 }
 
+func TestFederationQueryForViewPreservesUnrelatedRawQuery(t *testing.T) {
+	rawQuery := "filter=a;b&page=2&tag=first&tag=second&federation_view=reader-choice"
+	if got := federationQueryForView(rawQuery, "api/data", "team-tracker::org-dashboard"); got != "filter=a;b&page=2&tag=first&tag=second" {
+		t.Fatalf("follow-up query = %q", got)
+	}
+	if got := federationQueryForView(rawQuery, "", "team-tracker::org-dashboard"); got != "filter=a;b&page=2&tag=first&tag=second&federation_view=team-tracker%3A%3Aorg-dashboard" {
+		t.Fatalf("initial query = %q", got)
+	}
+}
+
 func TestRedactFederationPath(t *testing.T) {
 	if got := redactFederationPath("/f/7/frame-token/assets/app.js"); got != "/f/7/[redacted]/assets/app.js" {
 		t.Fatalf("redacted path = %q", got)

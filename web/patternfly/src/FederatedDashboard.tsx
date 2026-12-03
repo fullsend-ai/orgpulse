@@ -7,7 +7,7 @@ function federationTargetID(config: unknown): string | null {
   return typeof targetID === 'string' && targetID ? targetID : null
 }
 
-export function federationView(config: unknown): string | null {
+function federationView(config: unknown): string | null {
   if (!config || typeof config !== 'object' || Array.isArray(config)) return null
   const view = (config as { view?: unknown }).view
   return typeof view === 'string' && view.trim() ? view.trim() : null

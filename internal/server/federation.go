@@ -474,12 +474,21 @@ func federationConfiguredView(config federatedDashboardConfig) string {
 }
 
 func federationQueryForView(rawQuery, resourcePath, view string) string {
-	query, _ := url.ParseQuery(rawQuery)
-	query.Del("federation_view")
-	if resourcePath == "" && view != "" {
-		query.Set("federation_view", view)
+	parts := make([]string, 0)
+	if rawQuery != "" {
+		for _, part := range strings.Split(rawQuery, "&") {
+			key, _, _ := strings.Cut(part, "=")
+			decodedKey, err := url.QueryUnescape(key)
+			if err == nil && decodedKey == "federation_view" {
+				continue
+			}
+			parts = append(parts, part)
+		}
 	}
-	return query.Encode()
+	if resourcePath == "" && view != "" {
+		parts = append(parts, "federation_view="+url.QueryEscape(view))
+	}
+	return strings.Join(parts, "&")
 }
 
 func redactFederationPath(path string) string {
@@ -693,7 +702,7 @@ func federationDashboardConfig(config json.RawMessage) string {
 		if json.Unmarshal(config, &raw) == nil && len(raw.View) > 0 && string(raw.View) != "null" {
 			return federationViewInvalid
 		}
-		return "federated dashboard config must be an object"
+		return federationTargetRequired
 	}
 	if strings.TrimSpace(parsed.TargetID) == "" {
 		return federationTargetRequired

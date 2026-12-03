@@ -586,6 +586,25 @@ func federationFrameTokenHandler(store database.ConfigStore, cfg FederationConfi
 		}) {
 			return
 		}
+		var dashboardCfg federatedDashboardConfig
+		if err := json.Unmarshal(dashboard.Config, &dashboardCfg); err != nil {
+			writeError(w, http.StatusInternalServerError, "invalid federated dashboard configuration")
+			return
+		}
+		target, ok := cfg.Targets[dashboardCfg.TargetID]
+		if !ok {
+			writeError(w, http.StatusServiceUnavailable, "federation target is unavailable")
+			return
+		}
+		tokens, ok := store.(database.WorkflowTokenStore)
+		if !ok {
+			writeError(w, http.StatusServiceUnavailable, "federation token store is unavailable")
+			return
+		}
+		if _, err := tokens.ResolveWorkflowToken(r.Context(), target.TokenKey); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "federation credential is unavailable")
+			return
+		}
 		identity, _ := identityFromContext(r.Context())
 		token, err := cfg.signer.signFrame(identity, dashboard)
 		if err != nil {

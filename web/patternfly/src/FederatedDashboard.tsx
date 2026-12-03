@@ -7,6 +7,14 @@ function federationTargetID(config: unknown): string | null {
   return typeof targetID === 'string' && targetID ? targetID : null
 }
 
+function frameTokenError(status: number): string {
+  if (status === 401) return 'Your session has expired. Reload the page and sign in again.'
+  if (status === 403) return 'You do not have access to this federated dashboard.'
+  if (status === 404) return 'This federated dashboard is no longer available.'
+  if (status === 503) return 'The federated dashboard target is unavailable.'
+  return 'Unable to prepare the federated dashboard.'
+}
+
 export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard: Dashboard; gatewayURL: string | undefined; ready: boolean }) {
   const targetID = federationTargetID(dashboard.config)
   const [frameToken, setFrameToken] = useState('')
@@ -27,7 +35,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
     setLoaded(false)
     fetch(`/api/v1/federation/iframe-token/${dashboard.auto_id}`, { signal: controller.signal })
       .then(async response => {
-        if (!response.ok) throw new Error(await response.text())
+        if (!response.ok) throw new Error(frameTokenError(response.status))
         return response.json() as Promise<{ token?: unknown }>
       })
       .then(body => {
@@ -35,10 +43,22 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
         setFrameToken(body.token)
       })
       .catch(error => {
-        if ((error as Error).name !== 'AbortError') setLoadError('Unable to prepare the federated dashboard.')
+        if ((error as Error).name !== 'AbortError') setLoadError((error as Error).message || 'Unable to prepare the federated dashboard.')
       })
     return () => controller.abort()
   }, [dashboard.auto_id, gatewayURL, ready, retry, targetID])
+
+  useEffect(() => {
+    if (!ready) return
+    const interval = window.setInterval(() => setRetry(value => value + 1), 10 * 60 * 1000)
+    return () => window.clearInterval(interval)
+  }, [ready])
+
+  useEffect(() => {
+    if (!frameToken || loaded || loadError) return
+    const timeout = window.setTimeout(() => setLoadError('The federated dashboard did not respond. Please try again.'), 30 * 1000)
+    return () => window.clearTimeout(timeout)
+  }, [frameToken, loaded, loadError])
 
   if (!targetID) {
     return <div className="dashboard-empty">This federated dashboard has no federation target configured.</div>
@@ -50,7 +70,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
     return <div className="dashboard-empty" role="status">Preparing your federated dashboard session…</div>
   }
   if (loadError) {
-    return <div className="dashboard-empty" role="alert">{loadError} <button onClick={() => setRetry(value => value + 1)}>Retry</button></div>
+    return <div className="dashboard-empty" role="alert">{loadError} <button type="button" className="adm-btn adm-btn--primary" onClick={() => setRetry(value => value + 1)}>Retry</button></div>
   }
   if (!frameToken) {
     return <div className="dashboard-empty" role="status">Loading federated dashboard…</div>
@@ -58,7 +78,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
   return (
     <>
       {!loaded && <div className="dashboard-empty" role="status">Loading federated dashboard…</div>}
-      <iframe className="external-dashboard-frame" src={`${gatewayURL}/f/${dashboard.auto_id}/${frameToken}/`} title={dashboard.title} referrerPolicy="no-referrer" onLoad={() => setLoaded(true)} onError={() => setLoadError('Unable to load the federated dashboard.')} />
+      <iframe className="external-dashboard-frame" style={{ visibility: loaded ? 'visible' : 'hidden' }} src={`${gatewayURL}/f/${dashboard.auto_id}/${frameToken}/`} title={dashboard.title} referrerPolicy="no-referrer" onLoad={() => setLoaded(true)} />
     </>
   )
 }

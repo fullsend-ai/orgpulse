@@ -25,6 +25,10 @@ https://federation.dashboard.example.com/   federation gateway
 Both origins may route to the same Service, but must use separate, host-only
 browser sessions. Remote content must never run on the OrgPulse UI origin.
 
+Phase 1 supports mutually trusted federation targets on one gateway origin.
+Before independently trusted targets are enabled, each target must receive its
+own gateway origin, Route, and OAuth callback.
+
 ## Federation host constraints
 
 ### A. Framing policy blocks the federation iframe
@@ -100,6 +104,9 @@ assets or generic HTML/JavaScript URL rewriting.
   cannot request another dashboard's gateway path.
 - User-specific responses are not shared from cache.
 - The federation origin exposes no OrgPulse UI or management APIs.
+- Remote services must validate the delegation token's signature, issuer,
+  audience, expiry, and `scope`. They must reject
+  `orgpulse-federation-gateway` frame tokens.
 
 ## First release
 

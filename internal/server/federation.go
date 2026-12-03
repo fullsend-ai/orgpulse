@@ -334,10 +334,12 @@ func federationAudienceKnown(cfg FederationConfig, audience string) bool {
 }
 
 type federatedDashboardConfig struct {
-	TargetID string `json:"target_id"`
+	TargetID string  `json:"target_id"`
+	View     *string `json:"view,omitempty"`
 }
 
 const federationTargetRequired = "federated dashboard config.target_id is required"
+const federationViewInvalid = "federated dashboard config.view must be a non-empty string when set"
 
 func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) http.HandlerFunc {
 	client := &http.Client{
@@ -662,8 +664,14 @@ func federationFrameTokenHandler(store database.ConfigStore, cfg FederationConfi
 
 func federationDashboardConfig(config json.RawMessage) string {
 	var parsed federatedDashboardConfig
-	if err := json.Unmarshal(config, &parsed); err != nil || strings.TrimSpace(parsed.TargetID) == "" {
+	if err := json.Unmarshal(config, &parsed); err != nil {
+		return "federated dashboard config must be an object"
+	}
+	if strings.TrimSpace(parsed.TargetID) == "" {
 		return federationTargetRequired
+	}
+	if parsed.View != nil && strings.TrimSpace(*parsed.View) == "" {
+		return federationViewInvalid
 	}
 	return ""
 }

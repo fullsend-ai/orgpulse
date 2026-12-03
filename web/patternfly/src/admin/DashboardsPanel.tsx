@@ -84,6 +84,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let category = ''
     let externalURL = ''
     let federationTargetID = ''
+    let federationView = ''
     const Form = () => {
       const [fOwnerType, setFOwnerType] = useState(dashOwnerType)
       const [fOwnerId, setFOwnerId] = useState(dashOwnerId)
@@ -95,9 +96,10 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fCategory, setFCategory] = useState(category)
       const [fExternalURL, setFExternalURL] = useState(externalURL)
       const [fFederationTargetID, setFFederationTargetID] = useState(federationTargetID)
+      const [fFederationView, setFFederationView] = useState(federationView)
       dashOwnerType = fOwnerType; dashOwnerId = fOwnerId; dashboardId = fDashId
       type = fType; title = fTitle; description = fDesc; icon = fIcon; category = fCategory
-      externalURL = fExternalURL; federationTargetID = fFederationTargetID
+      externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView
       return (
         <div>
           <h3 className="adm-modal-title">Add Dashboard</h3>
@@ -114,7 +116,10 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           <label>Icon<input value={fIcon} onChange={e => setFIcon(e.target.value)} placeholder="e.g. ChartLineIcon" /></label>
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
           {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
-          {fType === 'federated' && <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /><small>Must match a deployment-managed federation target.</small></label>}
+           {fType === 'federated' && <>
+             <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /><small>Must match a deployment-managed federation target.</small></label>
+             <label>Federation View<input value={fFederationView} onChange={e => setFFederationView(e.target.value)} placeholder="e.g. team-tracker::org-dashboard" /><small>Optional view selected by the federated target.</small></label>
+           </>}
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
@@ -128,7 +133,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
                   config: type === 'external'
                     ? { url: externalURL.trim() }
                     : type === 'federated'
-                      ? { target_id: federationTargetID.trim() }
+                      ? { target_id: federationTargetID.trim(), ...(federationView.trim() ? { view: federationView.trim() } : {}) }
                       : undefined,
                 })
                 toast('Dashboard created', 'success'); closeModal(); void load()
@@ -170,6 +175,9 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let federationTargetID = full.type === 'federated' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
       ? String((full.config as { target_id?: unknown }).target_id || '')
       : ''
+    let federationView = full.type === 'federated' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
+      ? String((full.config as { view?: unknown }).view || '')
+      : ''
     let diagramsJson = JSON.stringify(full.diagrams || [], null, 2)
 
     const Form = () => {
@@ -187,11 +195,12 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fConfig, setFConfig] = useState(configJson)
       const [fExternalURL, setFExternalURL] = useState(externalURL)
       const [fFederationTargetID, setFFederationTargetID] = useState(federationTargetID)
+      const [fFederationView, setFFederationView] = useState(federationView)
       const [fDiagrams, setFDiagrams] = useState(diagramsJson)
       dashboardId = fDashId; type = fType; title = fTitle; description = fDesc
       chatUrl = fChatUrl; aiAnalyticsUrl = fAiUrl; defaultSource = fDefaultSrc
       connectionId = fConnId; jiraProject = fJira; icon = fIcon; category = fCategory
-      configJson = fConfig; externalURL = fExternalURL; federationTargetID = fFederationTargetID; diagramsJson = fDiagrams
+      configJson = fConfig; externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView; diagramsJson = fDiagrams
       return (
         <div>
           <h3 className="adm-modal-title">Edit Dashboard #{d.auto_id}</h3>
@@ -204,7 +213,10 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           {fType === 'external' ? (
             <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>
           ) : fType === 'federated' ? (
-            <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /><small>Must match a deployment-managed federation target.</small></label>
+            <>
+              <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /><small>Must match a deployment-managed federation target.</small></label>
+              <label>Federation View<input value={fFederationView} onChange={e => setFFederationView(e.target.value)} placeholder="e.g. team-tracker::org-dashboard" /><small>Optional view selected by the federated target.</small></label>
+            </>
           ) : (
             <>
               <label>Config (JSON, optional)</label>
@@ -241,7 +253,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               if (type === 'external') {
                 config = { url: externalURL.trim() }
               } else if (type === 'federated') {
-                config = { target_id: federationTargetID.trim() }
+                config = { target_id: federationTargetID.trim(), ...(federationView.trim() ? { view: federationView.trim() } : {}) }
               } else {
                 try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
               }

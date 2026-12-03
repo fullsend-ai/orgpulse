@@ -105,7 +105,7 @@ func TestValidateExternalDashboardDiagrams(t *testing.T) {
 }
 
 func TestValidateFederatedDashboardConfig(t *testing.T) {
-	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery"}`)); got != "" {
+	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":"team-tracker::org-dashboard"}`)); got != "" {
 		t.Errorf("valid federation config = %q", got)
 	}
 	if got := validateDashboardConfig("federated", nil); got != "federated dashboard config.target_id is required" {
@@ -113,6 +113,9 @@ func TestValidateFederatedDashboardConfig(t *testing.T) {
 	}
 	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":""}`)); got != "federated dashboard config.target_id is required" {
 		t.Errorf("empty federation target = %q", got)
+	}
+	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":" "}`)); got != federationViewInvalid {
+		t.Errorf("empty federation view = %q", got)
 	}
 	if got := validateDashboardDiagrams("federated", []database.DiagramRow{{Position: 1, Type: "json"}}); got != "federated dashboards cannot have diagrams" {
 		t.Errorf("federated diagrams = %q", got)

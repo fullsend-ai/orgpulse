@@ -32,14 +32,16 @@ type FederationTarget struct {
 }
 
 type FederationConfig struct {
-	GatewayURL   string
-	UIOrigin     string
-	Targets      map[string]FederationTarget
-	DemoEnabled  bool
-	host         string
-	signer       federationSigner
-	enabled      bool
-	allowPrivate bool
+	GatewayURL         string
+	UIOrigin           string
+	Targets            map[string]FederationTarget
+	DemoEnabled        bool
+	host               string
+	gatewayPath        string
+	gatewayEscapedPath string
+	signer             federationSigner
+	enabled            bool
+	allowPrivate       bool
 }
 
 type federationSigner struct {
@@ -55,7 +57,7 @@ func LoadFederationConfig(gatewayURL, uiOrigin, signingKey, targetsJSON string, 
 	if gatewayURL == "" || uiOrigin == "" || signingKey == "" || targetsJSON == "" {
 		return FederationConfig{}, errors.New("FEDERATION_GATEWAY_URL, FEDERATION_UI_ORIGIN, FEDERATION_SIGNING_KEY, and FEDERATION_TARGETS must all be set")
 	}
-	gateway, err := federationOrigin(gatewayURL)
+	gateway, err := federationGatewayURL(gatewayURL)
 	if err != nil {
 		return FederationConfig{}, fmt.Errorf("FEDERATION_GATEWAY_URL: %w", err)
 	}
@@ -103,13 +105,15 @@ func LoadFederationConfig(gatewayURL, uiOrigin, signingKey, targetsJSON string, 
 	public := ed25519.PrivateKey(private).Public().(ed25519.PublicKey)
 	sum := sha256.Sum256(public)
 	return FederationConfig{
-		GatewayURL:   gateway.String(),
-		UIOrigin:     ui.String(),
-		Targets:      byID,
-		DemoEnabled:  demoEnabled,
-		host:         gateway.Hostname(),
-		enabled:      true,
-		allowPrivate: allowPrivate,
+		GatewayURL:         gateway.String(),
+		UIOrigin:           ui.String(),
+		Targets:            byID,
+		DemoEnabled:        demoEnabled,
+		host:               gateway.Hostname(),
+		gatewayPath:        gateway.Path,
+		gatewayEscapedPath: gateway.EscapedPath(),
+		enabled:            true,
+		allowPrivate:       allowPrivate,
 		signer: federationSigner{
 			private: ed25519.PrivateKey(private),
 			public:  public,
@@ -127,6 +131,23 @@ func federationOrigin(raw string) (*url.URL, error) {
 		return nil, errors.New("must not contain a path, query, or fragment")
 	}
 	parsed.Path = ""
+	return parsed, nil
+}
+
+func federationGatewayURL(raw string) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return nil, errors.New("must be an absolute HTTP(S) URL")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, errors.New("must not contain a query or fragment")
+	}
+	if parsed.Path == "" || parsed.Path == "/" {
+		parsed.Path = "/federation"
+	}
+	if !strings.HasPrefix(parsed.Path, "/") || strings.Contains(parsed.Path, "..") {
+		return nil, errors.New("must contain a valid absolute path")
+	}
 	return parsed, nil
 }
 
@@ -148,11 +169,30 @@ func federationHostRouter(main, federation http.Handler, cfg FederationConfig) h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if cfg.isGatewayHost(r.Host) {
-			federation.ServeHTTP(w, r)
+			if !federationPathMatches(r.URL.Path, cfg.gatewayPath) {
+				http.NotFound(w, r)
+				return
+			}
+			stripped := r.Clone(r.Context())
+			stripped.URL.Path = strings.TrimPrefix(r.URL.Path, cfg.gatewayPath)
+			if stripped.URL.Path == "" {
+				stripped.URL.Path = "/"
+			}
+			if r.URL.RawPath != "" {
+				stripped.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, cfg.gatewayEscapedPath)
+				if stripped.URL.RawPath == "" {
+					stripped.URL.RawPath = "/"
+				}
+			}
+			federation.ServeHTTP(w, stripped)
 			return
 		}
 		main.ServeHTTP(w, r)
 	})
+}
+
+func federationPathMatches(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
 func federationBootstrapHandler(cfg FederationConfig) http.HandlerFunc {
@@ -394,7 +434,7 @@ func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) ht
 			return
 		}
 		if redirect := response.Header.Get("Location"); redirect != "" {
-			location, err := federationRedirect(target.UpstreamURL, upstream, redirect, dashboardID, r.PathValue("token"))
+			location, err := federationRedirect(target.UpstreamURL, upstream, redirect, cfg.gatewayPath, dashboardID, r.PathValue("token"))
 			if err != nil {
 				writeError(w, http.StatusBadGateway, "federation service redirected outside its target")
 				return
@@ -424,11 +464,15 @@ func federationResourcePath(r *http.Request, dashboardID int64, token string) (s
 
 func redactFederationPath(path string) string {
 	parts := strings.Split(path, "/")
-	if len(parts) < 4 || parts[1] != "f" {
-		return path
+	for i := 1; i+2 < len(parts); i++ {
+		if parts[i] == "f" && parts[i+1] != "" && parts[i+2] != "" {
+			if _, err := strconv.ParseInt(parts[i+1], 10, 64); err == nil {
+				parts[i+2] = "[redacted]"
+				return strings.Join(parts, "/")
+			}
+		}
 	}
-	parts[3] = "[redacted]"
-	return strings.Join(parts, "/")
+	return path
 }
 
 func federationUpstreamURL(rawBase, resourcePath, escapedResourcePath, rawQuery string) (*url.URL, error) {
@@ -446,7 +490,7 @@ func federationUpstreamURL(rawBase, resourcePath, escapedResourcePath, rawQuery 
 	return base, nil
 }
 
-func federationRedirect(rawBase string, requestURL *url.URL, rawLocation string, dashboardID int64, token string) (string, error) {
+func federationRedirect(rawBase string, requestURL *url.URL, rawLocation, gatewayPath string, dashboardID int64, token string) (string, error) {
 	base, err := url.Parse(rawBase)
 	if err != nil {
 		return "", err
@@ -464,7 +508,7 @@ func federationRedirect(rawBase string, requestURL *url.URL, rawLocation string,
 		return "", errors.New("unexpected redirect path")
 	}
 	resourcePath := strings.TrimPrefix(resolved.EscapedPath(), strings.TrimRight(base.EscapedPath(), "/"))
-	return "/f/" + strconv.FormatInt(dashboardID, 10) + "/" + token + "/" + strings.TrimLeft(resourcePath, "/") + federationQuery(resolved.RawQuery), nil
+	return strings.TrimRight(gatewayPath, "/") + "/f/" + strconv.FormatInt(dashboardID, 10) + "/" + token + "/" + strings.TrimLeft(resourcePath, "/") + federationQuery(resolved.RawQuery), nil
 }
 
 func federationQuery(rawQuery string) string {

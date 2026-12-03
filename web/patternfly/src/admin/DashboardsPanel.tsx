@@ -114,7 +114,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           <label>Icon<input value={fIcon} onChange={e => setFIcon(e.target.value)} placeholder="e.g. ChartLineIcon" /></label>
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
           {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
-          {fType === 'federated' && <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} required /></label>}
+          {fType === 'federated' && <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /><small>Must match a deployment-managed federation target.</small></label>}
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
@@ -204,7 +204,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           {fType === 'external' ? (
             <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>
           ) : fType === 'federated' ? (
-            <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} required /></label>
+            <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /><small>Must match a deployment-managed federation target.</small></label>
           ) : (
             <>
               <label>Config (JSON, optional)</label>

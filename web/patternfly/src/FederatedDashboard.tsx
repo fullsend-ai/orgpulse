@@ -7,23 +7,38 @@ function federationTargetID(config: unknown): string | null {
   return typeof targetID === 'string' && targetID ? targetID : null
 }
 
-export function FederatedDashboard({ dashboard, gatewayURL }: { dashboard: Dashboard; gatewayURL: string | undefined }) {
-  const [ready] = useState(() => new URLSearchParams(window.location.search).get('federation_ready') === '1')
+export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard: Dashboard; gatewayURL: string | undefined; ready: boolean }) {
   const targetID = federationTargetID(dashboard.config)
+  const [frameToken, setFrameToken] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    if (!ready) return
-    const params = new URLSearchParams(window.location.search)
-    params.delete('federation_ready')
-    const search = params.toString()
-    window.history.replaceState(null, '', search ? `${window.location.pathname}?${search}` : window.location.pathname)
-  }, [ready])
-
-  useEffect(() => {
-    if (ready || !gatewayURL || !targetID) return
-    const returnPath = `${window.location.pathname}${window.location.search}`
-    window.location.assign(`${gatewayURL}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
-  }, [gatewayURL, ready, targetID])
+    if (!ready && gatewayURL && targetID) {
+      const returnPath = `${window.location.pathname}${window.location.search}`
+      window.location.assign(`${gatewayURL}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
+      return
+    }
+    if (!ready || !targetID) return
+    const controller = new AbortController()
+    setFrameToken('')
+    setLoadError('')
+    setLoaded(false)
+    fetch(`/api/v1/federation/iframe-token/${dashboard.auto_id}`, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error(await response.text())
+        return response.json() as Promise<{ token?: unknown }>
+      })
+      .then(body => {
+        if (typeof body.token !== 'string' || !body.token) throw new Error('Federation frame token is missing.')
+        setFrameToken(body.token)
+      })
+      .catch(error => {
+        if ((error as Error).name !== 'AbortError') setLoadError('Unable to prepare the federated dashboard.')
+      })
+    return () => controller.abort()
+  }, [dashboard.auto_id, gatewayURL, ready, retry, targetID])
 
   if (!targetID) {
     return <div className="dashboard-empty">This federated dashboard has no federation target configured.</div>
@@ -32,7 +47,18 @@ export function FederatedDashboard({ dashboard, gatewayURL }: { dashboard: Dashb
     return <div className="dashboard-empty">Dashboard federation is not configured.</div>
   }
   if (!ready) {
-    return <div className="dashboard-empty">Preparing your federated dashboard session…</div>
+    return <div className="dashboard-empty" role="status">Preparing your federated dashboard session…</div>
   }
-  return <iframe className="external-dashboard-frame" src={`${gatewayURL}/f/${dashboard.auto_id}/`} title={dashboard.title} referrerPolicy="no-referrer" />
+  if (loadError) {
+    return <div className="dashboard-empty" role="alert">{loadError} <button onClick={() => setRetry(value => value + 1)}>Retry</button></div>
+  }
+  if (!frameToken) {
+    return <div className="dashboard-empty" role="status">Loading federated dashboard…</div>
+  }
+  return (
+    <>
+      {!loaded && <div className="dashboard-empty" role="status">Loading federated dashboard…</div>}
+      <iframe className="external-dashboard-frame" src={`${gatewayURL}/f/${dashboard.auto_id}/${frameToken}/`} title={dashboard.title} referrerPolicy="no-referrer" onLoad={() => setLoaded(true)} onError={() => setLoadError('Unable to load the federated dashboard.')} />
+    </>
+  )
 }

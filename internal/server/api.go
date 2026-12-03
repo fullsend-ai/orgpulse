@@ -551,21 +551,23 @@ func validateDashboardDiagrams(dashboardType string, diagrams []database.Diagram
 func validateDashboardConfig(dashboardType string, config json.RawMessage) string {
 	config = bytes.TrimSpace(config)
 	if len(config) == 0 || bytes.Equal(config, []byte("null")) {
-		if dashboardType == "external" {
+		switch dashboardType {
+		case "external":
 			return "external dashboard config.url is required"
+		case "federated":
+			return federationTargetRequired
+		default:
+			return ""
 		}
-		if dashboardType == "federated" {
-			return "federated dashboard config.target_id is required"
-		}
-		return ""
 	}
 	if !json.Valid(config) {
 		return "config must be valid JSON"
 	}
-	if dashboardType != "external" {
-		if dashboardType == "federated" {
-			return federationDashboardConfig(config)
-		}
+	switch dashboardType {
+	case "federated":
+		return federationDashboardConfig(config)
+	case "external":
+	default:
 		return ""
 	}
 	var external struct {

@@ -1,6 +1,6 @@
 # Dashboard Federation
 
-**Status:** Proposed
+**Status:** Implemented
 
 Dashboard federation lets OrgPulse display a complete remote HTML dashboard. It
 does not federate individual diagrams or metrics.
@@ -59,8 +59,9 @@ it is not guaranteed by the application.
 1. The UI redirects the browser to the federation host's top-level bootstrap
    endpoint. oauth-proxy establishes that host's session before the endpoint
    redirects to the UI.
-2. The UI embeds the gateway only after the bootstrap completes.
-3. The gateway authorizes the user for the selected dashboard and proxies the
+2. The UI requests a short-lived iframe token bound to the selected dashboard.
+3. The UI embeds the gateway with that token; the gateway authorizes the user
+   and proxies the
    remote dashboard page and all of its resources.
 4. For each upstream request, the gateway sends a server-side service
    credential and a short-lived signed delegation token for the current user.
@@ -80,9 +81,9 @@ Federated applications must support a path prefix and emit relative URLs. The
 gateway maps every request below the iframe path to the configured upstream:
 
 ```text
-/f/<dashboard-id>/                 remote HTML
-/f/<dashboard-id>/assets/app.js    JavaScript and CSS
-/f/<dashboard-id>/api/data         follow-up API calls
+/f/<dashboard-id>/<frame-token>/                 remote HTML
+/f/<dashboard-id>/<frame-token>/assets/app.js    JavaScript and CSS
+/f/<dashboard-id>/<frame-token>/api/data         follow-up API calls
 ```
 
 Redirects remain inside the gateway. Streaming and WebSockets are optional
@@ -95,6 +96,8 @@ assets or generic HTML/JavaScript URL rewriting.
 - Upstream credentials remain server-side and are referenced by key.
 - The gateway enforces dashboard authorization on every request.
 - Tokens are signed, short lived, target-audience restricted, and never logged.
+- Each iframe receives a short-lived token scoped to its dashboard, so a target
+  cannot request another dashboard's gateway path.
 - User-specific responses are not shared from cache.
 - The federation origin exposes no OrgPulse UI or management APIs.
 

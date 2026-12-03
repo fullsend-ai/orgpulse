@@ -72,9 +72,13 @@ The management server (default `:9090`) exposes:
 | `/api/products` | Product config as JSON (only when DB is configured) |
 | `/api/teams` | Team config as JSON (only when DB is configured) |
 | `/api/v1/*` | REST API for CRUD operations (requires an API key, or a proxy-forwarded identity; only when DB is configured) |
+| `/api/v1/federation/iframe-token/{id}` | Short-lived, dashboard-scoped iframe token for federated dashboards |
+| `/f/bootstrap`, `/f/{id}/{token}/*` | Federation-host login bootstrap and proxied remote dashboard resources |
+| `/.well-known/jwks.json` | Federation-host public keys for remote delegation-token validation |
+| `/federation-demo` | Optional staging-only remote-service simulator |
 | `/debug/pprof/*` | Go pprof (only when `ENABLE_PPROF=true`) |
 
-See [`docs/rest-api.md`](docs/rest-api.md) for the REST API, [`docs/orgpulse-user-guide.md`](docs/orgpulse-user-guide.md) for onboarding and metrics, and [`docs/dashboard/ai-analytics-system-prompt.md`](docs/dashboard/ai-analytics-system-prompt.md) for the AI analytics prompt.
+See [`docs/rest-api.md`](docs/rest-api.md) for the REST API, [`docs/dashboard-federation.md`](docs/dashboard-federation.md) for dashboard federation, [`docs/orgpulse-user-guide.md`](docs/orgpulse-user-guide.md) for onboarding and metrics, and [`docs/dashboard/ai-analytics-system-prompt.md`](docs/dashboard/ai-analytics-system-prompt.md) for the AI analytics prompt.
 
 ## Development
 

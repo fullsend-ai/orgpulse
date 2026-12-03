@@ -33,6 +33,7 @@ const MyContributions = lazy(() => import('./MyContributions'))
 const QuickLinks = lazy(() => import('./QuickLinks'))
 
 const INIT_PARAMS = new URLSearchParams(window.location.search)
+const INITIAL_FEDERATION_READY = INIT_PARAMS.get('federation_ready') === '1'
 
 function validDate(value: string | null): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
@@ -125,6 +126,7 @@ export function App() {
   const [settingsClosing, setSettingsClosing] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminClosing, setAdminClosing] = useState(false)
+  const [federationReady] = useState(INITIAL_FEDERATION_READY)
 
   const closeSettings = () => {
     setSettingsClosing(true)
@@ -474,7 +476,7 @@ export function App() {
                 {isExternalDashboard ? (
                   <ExternalDashboard dashboard={currentDashboard} />
                 ) : isFederatedDashboard ? (
-                  <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} />
+                  <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} ready={federationReady} />
                 ) : isSystemFullsend ? (
                   <div className="content-filter-bar">
                     {configuredDropdowns.map(dropdown => {

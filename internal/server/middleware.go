@@ -107,7 +107,7 @@ func withLogging(next http.Handler) http.Handler {
 		// Log request completion
 		logger.Info("request completed",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", redactFederationPath(r.URL.Path),
 			"status", wrapped.statusCode,
 			"duration_ms", duration.Milliseconds(),
 			"bytes_written", wrapped.bytesWritten,

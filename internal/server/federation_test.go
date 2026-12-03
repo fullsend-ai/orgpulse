@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +25,7 @@ func testFederationConfig(t *testing.T, upstreamURL string) FederationConfig {
 		key,
 		`[{"id":"delivery","upstream_url":"`+upstreamURL+`","audience":"delivery-service","token_key":"delivery-service"}]`,
 		true,
+		false,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +106,7 @@ func TestFederationDemoValidatesDelegation(t *testing.T) {
 		Federation: cfg,
 	}, nil, AIAssistConfig{}, nil, nil, "")
 
-	request := httptest.NewRequest(http.MethodGet, "https://dashboard.example.test/federation-demo", nil)
+	request := httptest.NewRequest(http.MethodGet, "https://dashboard.example.test/federation-demo/", nil)
 	request.Header.Set("X-OrgPulse-Delegation", delegation)
 	response := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(response, request)
@@ -120,13 +123,20 @@ func TestFederationDemoValidatesDelegation(t *testing.T) {
 
 func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	var authorization, delegation string
+	var postLength int64
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authorization = r.Header.Get("Authorization")
 		delegation = r.Header.Get("X-OrgPulse-Delegation")
+		if r.Method == http.MethodPost {
+			postLength = r.ContentLength
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.URL.Path != "/dashboard/assets/app.js" {
 			t.Errorf("upstream path = %q", r.URL.Path)
 		}
 		w.Header().Set("Set-Cookie", "remote=secret")
+		w.Header().Set("Service-Worker-Allowed", "/")
 		_, _ = w.Write([]byte("console.log('federated')"))
 	}))
 	defer remote.Close()
@@ -147,13 +157,37 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherID, err := store.CreateDashboard(t.Context(), database.DashboardRow{
+		OwnerType:   "system",
+		OwnerID:     "system",
+		DashboardID: "other-delivery",
+		Type:        "federated",
+		Title:       "Other delivery",
+		Config:      []byte(`{"target_id":"delivery"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := New(0, false, fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}, nil, store, nil, FrontendConfig{
 		TestMode:   true,
 		TestEmail:  "user@example.test",
 		Federation: cfg,
 	}, nil, AIAssistConfig{}, nil, nil, "")
 
-	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/f/"+strconv.FormatInt(id, 10)+"/assets/app.js", nil)
+	frameRequest := httptest.NewRequest(http.MethodGet, "https://dashboard.example.test/api/v1/federation/iframe-token/"+strconv.FormatInt(id, 10), nil)
+	frameResponse := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(frameResponse, frameRequest)
+	if frameResponse.Code != http.StatusOK {
+		t.Fatalf("frame token status = %d: %s", frameResponse.Code, frameResponse.Body.String())
+	}
+	var frame struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(frameResponse.Body).Decode(&frame); err != nil || frame.Token == "" {
+		t.Fatalf("decode frame token: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js", nil)
 	response := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -168,7 +202,57 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	if response.Header().Get("Set-Cookie") != "" {
 		t.Fatal("upstream cookie leaked to browser")
 	}
+	if response.Header().Get("Service-Worker-Allowed") != "" {
+		t.Fatal("upstream service-worker scope leaked to browser")
+	}
 	if response.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("Cache-Control = %q", response.Header().Get("Cache-Control"))
+	}
+
+	postRequest := httptest.NewRequest(http.MethodPost, "https://federation.example.test/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/api/action", strings.NewReader(`{"action":"save"}`))
+	postResponse := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(postResponse, postRequest)
+	if postResponse.Code != http.StatusNoContent {
+		t.Fatalf("POST status = %d: %s", postResponse.Code, postResponse.Body.String())
+	}
+	if postLength != postRequest.ContentLength {
+		t.Fatalf("upstream Content-Length = %d, want %d", postLength, postRequest.ContentLength)
+	}
+
+	otherRequest := httptest.NewRequest(http.MethodGet, "https://federation.example.test/f/"+strconv.FormatInt(otherID, 10)+"/"+frame.Token+"/assets/app.js", nil)
+	otherResponse := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(otherResponse, otherRequest)
+	if otherResponse.Code != http.StatusForbidden {
+		t.Fatalf("cross-dashboard frame status = %d, want 403", otherResponse.Code)
+	}
+}
+
+func TestFederationRedirectUsesRequestPath(t *testing.T) {
+	requestURL, err := url.Parse("https://remote.example.test/dashboard/nested/page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redirect, err := federationRedirect("https://remote.example.test/dashboard", requestURL, "next", 7, "frame")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if redirect != "/f/7/frame/nested/next" {
+		t.Fatalf("redirect = %q", redirect)
+	}
+}
+
+func TestFederationUpstreamPreservesEscapedPath(t *testing.T) {
+	upstream, err := federationUpstreamURL("https://remote.example.test/dashboard", "items/a/b", "items/a%2Fb", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upstream.EscapedPath() != "/dashboard/items/a%2Fb" {
+		t.Fatalf("EscapedPath = %q", upstream.EscapedPath())
+	}
+}
+
+func TestRedactFederationPath(t *testing.T) {
+	if got := redactFederationPath("/f/7/frame-token/assets/app.js"); got != "/f/7/[redacted]/assets/app.js" {
+		t.Fatalf("redacted path = %q", got)
 	}
 }

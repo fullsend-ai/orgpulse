@@ -19,7 +19,7 @@ The same OrgPulse backend serves two browser origins:
 
 ```text
 https://dashboard.example.com/              OrgPulse UI
-https://federation.dashboard.example.com/   federation gateway
+https://federation.dashboard.example.com/federation/   federation gateway
 ```
 
 Both origins may route to the same Service, but must use separate, host-only
@@ -77,7 +77,7 @@ user subject, the federated dashboard ID, its owner scope, issue and expiry
 times, and a unique token ID. Email and display name are optional claims. The
 gateway does not forward OrgPulse cookies, API keys, or raw forwarded-identity
 headers. Remote services validate the token with the gateway's public key set
-at `/.well-known/jwks.json`.
+at `/federation/.well-known/jwks.json`.
 
 ## Remote contract
 
@@ -85,9 +85,9 @@ Federated applications must support a path prefix and emit relative URLs. The
 gateway maps every request below the iframe path to the configured upstream:
 
 ```text
-/f/<dashboard-id>/<frame-token>/                 remote HTML
-/f/<dashboard-id>/<frame-token>/assets/app.js    JavaScript and CSS
-/f/<dashboard-id>/<frame-token>/api/data         follow-up API calls
+/federation/f/<dashboard-id>/<frame-token>/                 remote HTML
+/federation/f/<dashboard-id>/<frame-token>/assets/app.js    JavaScript and CSS
+/federation/f/<dashboard-id>/<frame-token>/api/data         follow-up API calls
 ```
 
 Redirects remain inside the gateway. Streaming and WebSockets are optional

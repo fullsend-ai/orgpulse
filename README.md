@@ -29,7 +29,7 @@ All configuration is via environment variables.
 | `AUTH_TEST_GROUPS` | no | — | Comma-separated Rover groups for the `AUTH_TEST_MODE` identity. Used when no membership file is mounted |
 | `ROVER_GROUPS_CSV` | no | — | Path to one Rover membership CSV, or a directory of them. A Rover export has no group column; the group name is the filename without `.csv`. Reloaded when the files change. Do not commit a real export |
 | `OPERATOR_ROVER_GROUPS` | no | — | Comma-separated Rover groups that can see and update every configured org, including Rover groups. Operators are not platform admins |
-| `FEDERATION_GATEWAY_URL` | no* | — | Public origin for the federation Route, for example `https://federation.dashboard.example.com` |
+| `FEDERATION_GATEWAY_URL` | no* | — | Public federation Route URL; an origin without a path uses the default `/federation` path |
 | `FEDERATION_UI_ORIGIN` | no* | — | Public OrgPulse UI origin allowed to frame the federation Route |
 | `FEDERATION_SIGNING_KEY` | no* | — | Base64-encoded 32-byte Ed25519 seed or 64-byte private key used to sign remote-user delegation tokens; generate a seed with `openssl rand -base64 32` |
 | `FEDERATION_TARGETS` | no* | — | JSON allowlist of federation targets: `id`, `upstream_url`, `audience`, and a workflow-token `token_key` |
@@ -73,8 +73,8 @@ The management server (default `:9090`) exposes:
 | `/api/teams` | Team config as JSON (only when DB is configured) |
 | `/api/v1/*` | REST API for CRUD operations (requires an API key, or a proxy-forwarded identity; only when DB is configured) |
 | `/api/v1/federation/iframe-token/{id}` | Short-lived, dashboard-scoped iframe token for federated dashboards |
-| `/f/bootstrap`, `/f/{id}/{token}/*` | Federation-host login bootstrap and proxied remote dashboard resources |
-| `/.well-known/jwks.json` | Federation-host public keys for remote delegation-token validation |
+| `/federation/f/bootstrap`, `/federation/f/{id}/{token}/*` | Federation-host login bootstrap and proxied remote dashboard resources |
+| `/federation/.well-known/jwks.json` | Federation-host public keys for remote delegation-token validation |
 | `/federation-demo` | Optional staging-only remote-service simulator |
 | `/debug/pprof/*` | Go pprof (only when `ENABLE_PPROF=true`) |
 

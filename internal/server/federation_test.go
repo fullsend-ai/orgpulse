@@ -72,7 +72,7 @@ func TestFederationBootstrapReturnsToConfiguredUI(t *testing.T) {
 		Federation: cfg,
 	}, nil, AIAssistConfig{}, nil, nil, "")
 
-	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/f/bootstrap?return=%2F%3Fdashboard%3Ddelivery", nil)
+	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/bootstrap?return=%2F%3Fdashboard%3Ddelivery", nil)
 	response := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther {
@@ -187,7 +187,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 		t.Fatalf("decode frame token: %v", err)
 	}
 
-	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js", nil)
+	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js", nil)
 	response := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -209,7 +209,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 		t.Fatalf("Cache-Control = %q", response.Header().Get("Cache-Control"))
 	}
 
-	postRequest := httptest.NewRequest(http.MethodPost, "https://federation.example.test/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/api/action", strings.NewReader(`{"action":"save"}`))
+	postRequest := httptest.NewRequest(http.MethodPost, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/api/action", strings.NewReader(`{"action":"save"}`))
 	postResponse := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(postResponse, postRequest)
 	if postResponse.Code != http.StatusNoContent {
@@ -219,7 +219,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 		t.Fatalf("upstream Content-Length = %d, want %d", postLength, postRequest.ContentLength)
 	}
 
-	otherRequest := httptest.NewRequest(http.MethodGet, "https://federation.example.test/f/"+strconv.FormatInt(otherID, 10)+"/"+frame.Token+"/assets/app.js", nil)
+	otherRequest := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(otherID, 10)+"/"+frame.Token+"/assets/app.js", nil)
 	otherResponse := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(otherResponse, otherRequest)
 	if otherResponse.Code != http.StatusForbidden {
@@ -232,11 +232,11 @@ func TestFederationRedirectUsesRequestPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	redirect, err := federationRedirect("https://remote.example.test/dashboard", requestURL, "next", 7, "frame")
+	redirect, err := federationRedirect("https://remote.example.test/dashboard", requestURL, "next", "/federation", 7, "frame")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if redirect != "/f/7/frame/nested/next" {
+	if redirect != "/federation/f/7/frame/nested/next" {
 		t.Fatalf("redirect = %q", redirect)
 	}
 }

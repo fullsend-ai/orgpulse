@@ -92,7 +92,7 @@ func TestFederationDemoValidatesDelegation(t *testing.T) {
 		OwnerID:     "system",
 		DashboardID: "delivery",
 	}
-	delegation, err := cfg.signer.sign(Identity{Email: "user@example.test"}, dashboard, cfg.Targets["delivery"])
+	delegation, err := cfg.signer.sign(Identity{Email: "user@example.test"}, dashboard, cfg.Targets["delivery"], "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,15 +124,17 @@ func TestFederationDemoValidatesDelegation(t *testing.T) {
 func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	var authorization, delegation string
 	var postLength int64
+	var federationView string
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authorization = r.Header.Get("Authorization")
 		delegation = r.Header.Get("X-OrgPulse-Delegation")
+		federationView = r.URL.Query().Get("federation_view")
 		if r.Method == http.MethodPost {
 			postLength = r.ContentLength
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if r.URL.Path != "/dashboard/assets/app.js" {
+		if r.URL.Path != "/dashboard/" && r.URL.Path != "/dashboard/assets/app.js" {
 			t.Errorf("upstream path = %q", r.URL.Path)
 		}
 		w.Header().Set("Set-Cookie", "remote=secret")
@@ -152,7 +154,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 		DashboardID: "delivery",
 		Type:        "federated",
 		Title:       "Delivery",
-		Config:      []byte(`{"target_id":"delivery"}`),
+		Config:      []byte(`{"target_id":"delivery","view":"team-tracker::org-dashboard"}`),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +189,7 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 		t.Fatalf("decode frame token: %v", err)
 	}
 
-	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js", nil)
+	request := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/?federation_view=team-tracker%3A%3Areports", nil)
 	response := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -199,6 +201,16 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	if len(strings.Split(delegation, ".")) != 3 {
 		t.Fatalf("delegation is not a JWT: %q", delegation)
 	}
+	if federationView != "team-tracker::org-dashboard" {
+		t.Fatalf("federation view = %q", federationView)
+	}
+	claims, err := cfg.signer.verify(delegation)
+	if err != nil {
+		t.Fatalf("verify delegation: %v", err)
+	}
+	if claims.View != "team-tracker::org-dashboard" {
+		t.Fatalf("delegation view = %q", claims.View)
+	}
 	if response.Header().Get("Set-Cookie") != "" {
 		t.Fatal("upstream cookie leaked to browser")
 	}
@@ -207,6 +219,17 @@ func TestFederationProxyDelegatesIdentity(t *testing.T) {
 	}
 	if response.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("Cache-Control = %q", response.Header().Get("Cache-Control"))
+	}
+
+	federationView = ""
+	assetRequest := httptest.NewRequest(http.MethodGet, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/assets/app.js?federation_view=team-tracker%3A%3Areports", nil)
+	assetResponse := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(assetResponse, assetRequest)
+	if assetResponse.Code != http.StatusOK {
+		t.Fatalf("asset status = %d: %s", assetResponse.Code, assetResponse.Body.String())
+	}
+	if federationView != "" {
+		t.Fatalf("asset federation view = %q", federationView)
 	}
 
 	postRequest := httptest.NewRequest(http.MethodPost, "https://federation.example.test/federation/f/"+strconv.FormatInt(id, 10)+"/"+frame.Token+"/api/action", strings.NewReader(`{"action":"save"}`))
@@ -248,6 +271,16 @@ func TestFederationUpstreamPreservesEscapedPath(t *testing.T) {
 	}
 	if upstream.EscapedPath() != "/dashboard/items/a%2Fb" {
 		t.Fatalf("EscapedPath = %q", upstream.EscapedPath())
+	}
+}
+
+func TestFederationQueryForViewPreservesUnrelatedRawQuery(t *testing.T) {
+	rawQuery := "filter=a;b&page=2&tag=first&tag=second&federation_view=reader-choice"
+	if got := federationQueryForView(rawQuery, "api/data", "team-tracker::org-dashboard"); got != "filter=a;b&page=2&tag=first&tag=second" {
+		t.Fatalf("follow-up query = %q", got)
+	}
+	if got := federationQueryForView(rawQuery, "", "team-tracker::org-dashboard"); got != "filter=a;b&page=2&tag=first&tag=second&federation_view=team-tracker%3A%3Aorg-dashboard" {
+		t.Fatalf("initial query = %q", got)
 	}
 }
 

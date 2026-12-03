@@ -237,6 +237,7 @@ type federationDelegation struct {
 	DashboardID string   `json:"dashboard_id"`
 	OwnerType   string   `json:"owner_type"`
 	OwnerID     string   `json:"owner_id"`
+	View        string   `json:"view,omitempty"`
 	Scope       []string `json:"scope"`
 	IssuedAt    int64    `json:"iat"`
 	ExpiresAt   int64    `json:"exp"`
@@ -334,10 +335,12 @@ func federationAudienceKnown(cfg FederationConfig, audience string) bool {
 }
 
 type federatedDashboardConfig struct {
-	TargetID string `json:"target_id"`
+	TargetID string  `json:"target_id"`
+	View     *string `json:"view,omitempty"`
 }
 
 const federationTargetRequired = "federated dashboard config.target_id is required"
+const federationViewInvalid = "federated dashboard config.view must be a non-empty string when set"
 
 func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) http.HandlerFunc {
 	client := &http.Client{
@@ -394,17 +397,18 @@ func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) ht
 			writeError(w, http.StatusForbidden, "invalid federation frame")
 			return
 		}
-		delegation, err := cfg.signer.sign(identity, dashboard, target)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create federation delegation")
-			return
-		}
 		resourcePath, escapedResourcePath, err := federationResourcePath(r, dashboardID, r.PathValue("token"))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid federation resource path")
 			return
 		}
-		upstream, err := federationUpstreamURL(target.UpstreamURL, resourcePath, escapedResourcePath, r.URL.RawQuery)
+		view := federationConfiguredView(dashboardCfg)
+		delegation, err := cfg.signer.sign(identity, dashboard, target, view)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create federation delegation")
+			return
+		}
+		upstream, err := federationUpstreamURL(target.UpstreamURL, resourcePath, escapedResourcePath, federationQueryForView(r.URL.RawQuery, resourcePath, view))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid federation resource path")
 			return
@@ -460,6 +464,31 @@ func federationResourcePath(r *http.Request, dashboardID int64, token string) (s
 		return "", "", errors.New("parent path is not allowed")
 	}
 	return resourcePath, escapedResourcePath, nil
+}
+
+func federationConfiguredView(config federatedDashboardConfig) string {
+	if config.View == nil {
+		return ""
+	}
+	return strings.TrimSpace(*config.View)
+}
+
+func federationQueryForView(rawQuery, resourcePath, view string) string {
+	parts := make([]string, 0)
+	if rawQuery != "" {
+		for _, part := range strings.Split(rawQuery, "&") {
+			key, _, _ := strings.Cut(part, "=")
+			decodedKey, err := url.QueryUnescape(key)
+			if err == nil && decodedKey == "federation_view" {
+				continue
+			}
+			parts = append(parts, part)
+		}
+	}
+	if resourcePath == "" && view != "" {
+		parts = append(parts, "federation_view="+url.QueryEscape(view))
+	}
+	return strings.Join(parts, "&")
 }
 
 func redactFederationPath(path string) string {
@@ -536,7 +565,7 @@ func copyFederationResponseHeaders(destination, source http.Header) {
 	}
 }
 
-func (s federationSigner) sign(identity Identity, dashboard *database.DashboardRow, target FederationTarget) (string, error) {
+func (s federationSigner) sign(identity Identity, dashboard *database.DashboardRow, target FederationTarget, view string) (string, error) {
 	subject := federationSubject(identity)
 	if subject == "" {
 		return "", errors.New("authenticated user has no subject")
@@ -550,7 +579,7 @@ func (s federationSigner) sign(identity Identity, dashboard *database.DashboardR
 	if err != nil {
 		return "", err
 	}
-	payload, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"iss":          "orgpulse",
 		"aud":          target.Audience,
 		"sub":          subject,
@@ -563,11 +592,15 @@ func (s federationSigner) sign(identity Identity, dashboard *database.DashboardR
 		"iat":          now.Unix(),
 		"exp":          now.Add(2 * time.Minute).Unix(),
 		"jti":          base64.RawURLEncoding.EncodeToString(jtiBytes),
-	})
+	}
+	if view != "" {
+		payload["view"] = view
+	}
+	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
-	unsigned := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
+	unsigned := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payloadJSON)
 	signature := ed25519.Sign(s.private, []byte(unsigned))
 	return unsigned + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }
@@ -662,8 +695,20 @@ func federationFrameTokenHandler(store database.ConfigStore, cfg FederationConfi
 
 func federationDashboardConfig(config json.RawMessage) string {
 	var parsed federatedDashboardConfig
-	if err := json.Unmarshal(config, &parsed); err != nil || strings.TrimSpace(parsed.TargetID) == "" {
+	if err := json.Unmarshal(config, &parsed); err != nil {
+		var raw struct {
+			View json.RawMessage `json:"view"`
+		}
+		if json.Unmarshal(config, &raw) == nil && len(raw.View) > 0 && string(raw.View) != "null" {
+			return federationViewInvalid
+		}
 		return federationTargetRequired
+	}
+	if strings.TrimSpace(parsed.TargetID) == "" {
+		return federationTargetRequired
+	}
+	if parsed.View != nil && strings.TrimSpace(*parsed.View) == "" {
+		return federationViewInvalid
 	}
 	return ""
 }

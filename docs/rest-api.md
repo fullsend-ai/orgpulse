@@ -502,7 +502,8 @@ An `external` dashboard displays an external HTML dashboard in a full-frame ifra
 
 A `federated` dashboard displays a complete remote HTML dashboard through the
 configured federation gateway. It has no diagrams and its configuration names
-one deployment-managed federation target:
+one deployment-managed federation target. Its optional `view` is a non-empty
+target-specific view ID when set:
 
 ```json
 {
@@ -512,7 +513,8 @@ one deployment-managed federation target:
   "type": "federated",
   "title": "Delivery Overview",
   "config": {
-    "target_id": "delivery"
+    "target_id": "delivery",
+    "view": "team-tracker::org-dashboard"
   }
 }
 ```

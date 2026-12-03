@@ -7,6 +7,12 @@ function federationTargetID(config: unknown): string | null {
   return typeof targetID === 'string' && targetID ? targetID : null
 }
 
+function federationView(config: unknown): string | null {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return null
+  const view = (config as { view?: unknown }).view
+  return typeof view === 'string' && view.trim() ? view.trim() : null
+}
+
 function frameTokenError(status: number): string {
   if (status === 401) return 'Your session has expired. Reload the page and sign in again.'
   if (status === 403) return 'You do not have access to this federated dashboard.'
@@ -17,6 +23,7 @@ function frameTokenError(status: number): string {
 
 export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard: Dashboard; gatewayURL: string | undefined; ready: boolean }) {
   const targetID = federationTargetID(dashboard.config)
+  const view = federationView(dashboard.config)
   const [frameToken, setFrameToken] = useState('')
   const [loadError, setLoadError] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -78,7 +85,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
   return (
     <>
       {!loaded && <div className="dashboard-empty" role="status">Loading federated dashboard…</div>}
-      <iframe className="external-dashboard-frame" style={{ visibility: loaded ? 'visible' : 'hidden' }} src={`${gatewayURL}/f/${dashboard.auto_id}/${frameToken}/`} title={dashboard.title} referrerPolicy="no-referrer" onLoad={() => setLoaded(true)} />
+      <iframe className="external-dashboard-frame" style={{ visibility: loaded ? 'visible' : 'hidden' }} src={`${gatewayURL}/f/${dashboard.auto_id}/${frameToken}/${view ? `?federation_view=${encodeURIComponent(view)}` : ''}`} title={dashboard.title} referrerPolicy="no-referrer" onLoad={() => setLoaded(true)} />
     </>
   )
 }

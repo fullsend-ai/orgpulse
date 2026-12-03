@@ -15,6 +15,11 @@ with an upstream base URL, workflow-token credential reference, and expected
 identity-token audience. Dashboard configuration never stores credentials or
 arbitrary upstream URLs.
 
+It can also set an optional, non-empty target-specific `view` identifier. The
+gateway treats this dashboard configuration as authoritative: it ignores any
+browser-supplied `federation_view` value and signs the configured view into the
+delegation token.
+
 The same OrgPulse backend serves two browser origins:
 
 ```text
@@ -74,10 +79,10 @@ it is not guaranteed by the application.
 
 The delegation token is audience-restricted to the target and includes a stable
 user subject, the federated dashboard ID, its owner scope, issue and expiry
-times, and a unique token ID. Email and display name are optional claims. The
-gateway does not forward OrgPulse cookies, API keys, or raw forwarded-identity
-headers. Remote services validate the token with the gateway's public key set
-at `/federation/.well-known/jwks.json`.
+times, a unique token ID, and the configured view when set. Email and display
+name are optional claims. The gateway does not forward OrgPulse cookies, API
+keys, or raw forwarded-identity headers. Remote services validate the token
+with the gateway's public key set at `/federation/.well-known/jwks.json`.
 
 ## Remote contract
 
@@ -89,6 +94,12 @@ gateway maps every request below the iframe path to the configured upstream:
 /federation/f/<dashboard-id>/<frame-token>/assets/app.js    JavaScript and CSS
 /federation/f/<dashboard-id>/<frame-token>/api/data         follow-up API calls
 ```
+
+When a dashboard configures `view`, the initial remote HTML request receives
+`federation_view=<url-encoded-view>`. The gateway replaces any browser-supplied
+value with the configured one. Follow-up resource and API requests do not
+receive this parameter, so targets must persist the initial selection in their
+client state. Targets without view support must ignore the parameter.
 
 Redirects remain inside the gateway. Streaming and WebSockets are optional
 target capabilities. The first release does not support arbitrary third-party

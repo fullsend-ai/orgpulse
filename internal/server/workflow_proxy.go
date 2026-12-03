@@ -64,6 +64,9 @@ func workflowProductionProxyHandler(backendURL string, allow func(*http.Request,
 		if auth := r.Header.Get("Authorization"); auth != "" {
 			proxyReq.Header.Set("Authorization", auth)
 		}
+		if ident, ok := identityFromContext(r.Context()); ok && ident.Email != "" {
+			proxyReq.Header.Set("X-Workflow-User-Email", ident.Email)
+		}
 
 		resp, err := client.Do(proxyReq) // #nosec G704 -- see above
 		if err != nil {

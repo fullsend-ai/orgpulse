@@ -130,6 +130,7 @@ func New(port int, enablePprof bool, staticFS fs.FS, store database.Store, mysql
 			if err != nil {
 				return err
 			}
+			*r = *r.WithContext(withIdentity(r.Context(), ident))
 			return authorizeMetricRaw(r.Context(), az, ident, body, r.URL.Query(), r.PathValue("name"))
 		})
 		mux.HandleFunc("GET /workflows/production/{name}", proxy)

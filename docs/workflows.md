@@ -81,7 +81,9 @@ assertions include `jira.search(jql)`. It executes the JQL using the currently
 authenticated user's first personal Jira token. The token is never exposed to
 the script. The method returns an array of Jira issue objects (up to 100), or
 an object with an `error` string when no personal Jira token is configured or
-Jira rejects the request.
+Jira rejects the request. Production workflow requests forward the authenticated
+user identity to the internal executor, so the same accessor is available through
+`/workflows/production/{name}`.
 
 ```javascript
 var issues = jira.search('assignee = currentUser() AND statusCategory != Done');

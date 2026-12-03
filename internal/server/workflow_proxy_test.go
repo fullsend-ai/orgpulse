@@ -131,6 +131,25 @@ func TestWorkflowProductionProxyHandler_NoAuthorizationForwarding(t *testing.T) 
 	}
 }
 
+func TestWorkflowProductionProxyHandler_ForwardsAuthenticatedUser(t *testing.T) {
+	var capturedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	ctx := withIdentity(context.Background(), Identity{Email: "person@example.com"})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL, allowWorkflow))
+	req := httptest.NewRequest("GET", "/workflows/production/test-workflow", nil).WithContext(ctx)
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+
+	if got := capturedHeaders.Get("X-Workflow-User-Email"); got != "person@example.com" {
+		t.Fatalf("X-Workflow-User-Email = %q", got)
+	}
+}
+
 // TestWorkflowProductionProxyHandler_Logging tests that logging includes request_id.
 func TestWorkflowProductionProxyHandler_Logging(t *testing.T) {
 	var buf bytes.Buffer

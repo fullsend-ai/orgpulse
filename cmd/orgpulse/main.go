@@ -119,6 +119,18 @@ func main() {
 	}
 
 	workflowBaseURL := strings.TrimRight(envString(os.Getenv, "WORKFLOW_BASE_URL", fmt.Sprintf("http://localhost:%d", cfg.Port)), "/")
+	federationCfg, err := server.LoadFederationConfig(
+		os.Getenv("FEDERATION_GATEWAY_URL"),
+		os.Getenv("FEDERATION_UI_ORIGIN"),
+		os.Getenv("FEDERATION_SIGNING_KEY"),
+		os.Getenv("FEDERATION_TARGETS"),
+		allowPrivateEndpoints,
+	)
+	if err != nil {
+		logger.Error("invalid federation configuration", "err", err)
+		os.Exit(1)
+	}
+	federationCfg.DemoEnabled = mustBool("FEDERATION_DEMO_ENABLED", false)
 
 	frontendCfg := server.FrontendConfig{
 		AIAnalyticsURL:        os.Getenv("AI_ANALYTICS_URL"),
@@ -135,6 +147,8 @@ func main() {
 		WorkflowBaseURL:       workflowBaseURL,
 		PublicAPIURL:          strings.TrimRight(os.Getenv("PUBLIC_API_URL"), "/"),
 		DevLakeSkipTokenTest:  mustBool("DEVLAKE_SKIP_TOKEN_TEST", false),
+		FederationGatewayURL:  federationCfg.GatewayURL,
+		Federation:            federationCfg,
 	}
 
 	aiAnalyticsURL := frontendCfg.AIAnalyticsURL

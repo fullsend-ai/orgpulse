@@ -5,6 +5,7 @@ import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { TopBar, type TimeRange } from './TopBar'
 import DiagramGrid from './charts/DiagramGrid'
 import { ExternalDashboard } from './ExternalDashboard'
+import { FederatedDashboard } from './FederatedDashboard'
 import { usesRepoFilter, usesTimeRange } from './charts/diagramRequest'
 import { SYSTEM_FULLSEND_DASHBOARD_ID, dashboardDropdownDefaultValue, dashboardDropdowns, dashboardDropdownValue, isSystemFullsendDashboard } from './systemDashboards'
 import {
@@ -332,6 +333,7 @@ export function App() {
   const isProductDashboard = currentDashboard?.type === 'product-dashboard'
   const isStationUsage = currentDashboard?.type === 'station-usage'
   const isExternalDashboard = currentDashboard?.type === 'external'
+  const isFederatedDashboard = currentDashboard?.type === 'federated'
   const isOrgDashboard = currentDashboard?.type === 'org-dashboard'
   const isAggregateDashboard = isProductDashboard || isOrgDashboard
   const usesRepos = !isStationUsage && !isIssueDashboard && usesRepoFilter(currentDashboard?.type)
@@ -437,7 +439,7 @@ export function App() {
           onTimeRangeChange={setTimeRange}
           onCustomRangeApply={(from, to) => { setCustomFrom(from); setCustomTo(to) }}
           timeRangeEnabled={!!currentDashboard && usesTimeRange(currentDashboard.type)}
-          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard}
+          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard && !isFederatedDashboard}
           scopeEnabled={!isSystemFullsend}
         />
         {!scopeReady ? (
@@ -468,9 +470,11 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <div className={`dashboard-content${isExternalDashboard ? ' dashboard-content--external' : ''}`}>
+              <div className={`dashboard-content${isExternalDashboard || isFederatedDashboard ? ' dashboard-content--external' : ''}`}>
                 {isExternalDashboard ? (
                   <ExternalDashboard dashboard={currentDashboard} />
+                ) : isFederatedDashboard ? (
+                  <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} />
                 ) : isSystemFullsend ? (
                   <div className="content-filter-bar">
                     {configuredDropdowns.map(dropdown => {

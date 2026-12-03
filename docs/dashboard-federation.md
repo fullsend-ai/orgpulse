@@ -1,0 +1,114 @@
+# Dashboard Federation
+
+**Status:** Proposed
+
+Dashboard federation lets OrgPulse display a complete remote HTML dashboard. It
+does not federate individual diagrams or metrics.
+
+![Dashboard federation interaction overview](dashboard-federation-interaction-sequence.svg)
+
+## Design
+
+A federated dashboard is a normal OrgPulse dashboard whose configuration
+references a target ID. Deployment administrators define the target allowlist
+with an upstream base URL, workflow-token credential reference, and expected
+identity-token audience. Dashboard configuration never stores credentials or
+arbitrary upstream URLs.
+
+The same OrgPulse backend serves two browser origins:
+
+```text
+https://dashboard.example.com/              OrgPulse UI
+https://federation.dashboard.example.com/   federation gateway
+```
+
+Both origins may route to the same Service, but must use separate, host-only
+browser sessions. Remote content must never run on the OrgPulse UI origin.
+
+## Federation host constraints
+
+### A. Framing policy blocks the federation iframe
+
+The standard OrgPulse UI policy uses `Content-Security-Policy:
+frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`. A federation
+hostname is a different browser origin from the UI hostname, so that policy
+would block the iframe.
+
+The federation host must instead return a CSP that permits only the configured
+UI origin as a frame ancestor, for example
+`frame-ancestors https://dashboard.example.com`, and must omit
+`X-Frame-Options`. The UI host must retain its existing framing policy. This
+requires host-aware response headers in OrgPulse; adding a second Route alone
+does not change the behavior.
+
+### B. Iframe authentication is not safe without a federation session
+
+Skipping oauth-proxy is unsafe: `authenticateRequest` treats
+`X-Forwarded-User` and `X-Forwarded-Email` as trusted identity
+(`internal/server/identity.go`). If oauth-proxy skips `/f/`, a browser could
+supply those headers unless the gateway rejects them.
+
+Federation uses a top-level login/bootstrap on the federation host before
+rendering the iframe. oauth-proxy therefore authenticates every `/f/` request
+and continues to be the only source of forwarded identity. Whether an existing
+SSO session completes silently is a deployment and browser compatibility test;
+it is not guaranteed by the application.
+
+## Request flow
+
+1. The UI redirects the browser to the federation host's top-level bootstrap
+   endpoint. oauth-proxy establishes that host's session before the endpoint
+   redirects to the UI.
+2. The UI embeds the gateway only after the bootstrap completes.
+3. The gateway authorizes the user for the selected dashboard and proxies the
+   remote dashboard page and all of its resources.
+4. For each upstream request, the gateway sends a server-side service
+   credential and a short-lived signed delegation token for the current user.
+5. The remote system validates the token against OrgPulse's published signing
+   keys and authorizes the request.
+
+The delegation token is audience-restricted to the target and includes a stable
+user subject, the federated dashboard ID, its owner scope, issue and expiry
+times, and a unique token ID. Email and display name are optional claims. The
+gateway does not forward OrgPulse cookies, API keys, or raw forwarded-identity
+headers. Remote services validate the token with the gateway's public key set
+at `/.well-known/jwks.json`.
+
+## Remote contract
+
+Federated applications must support a path prefix and emit relative URLs. The
+gateway maps every request below the iframe path to the configured upstream:
+
+```text
+/f/<dashboard-id>/                 remote HTML
+/f/<dashboard-id>/assets/app.js    JavaScript and CSS
+/f/<dashboard-id>/api/data         follow-up API calls
+```
+
+Redirects remain inside the gateway. Streaming and WebSockets are optional
+target capabilities. The first release does not support arbitrary third-party
+assets or generic HTML/JavaScript URL rewriting.
+
+## Security requirements
+
+- Federation targets are allowlisted and use SSRF-safe URL and redirect checks.
+- Upstream credentials remain server-side and are referenced by key.
+- The gateway enforces dashboard authorization on every request.
+- Tokens are signed, short lived, target-audience restricted, and never logged.
+- User-specific responses are not shared from cache.
+- The federation origin exposes no OrgPulse UI or management APIs.
+
+## First release
+
+Support HTML, CSS, JavaScript, images, fonts, relative API calls, and
+same-target redirects for registered, path-prefix-aware applications. Add
+streaming, WebSockets, and explicit third-party-origin support only when a
+federated dashboard requires them.
+
+## Staging demo
+
+Set `FEDERATION_DEMO_ENABLED=true` to expose `/federation-demo` on the UI host.
+It validates a delegated JWT and displays safe claim metadata without exposing
+the JWT or service credential. Configure a target with
+`upstream_url: "http://127.0.0.1:9090/federation-demo"` so the gateway reaches
+the application directly inside its pod rather than through oauth-proxy.

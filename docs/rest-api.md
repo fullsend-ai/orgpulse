@@ -498,6 +498,30 @@ An `external` dashboard displays an external HTML dashboard in a full-frame ifra
 }
 ```
 
+#### Federated dashboards
+
+A `federated` dashboard displays a complete remote HTML dashboard through the
+configured federation gateway. It has no diagrams and its configuration names
+one deployment-managed federation target:
+
+```json
+{
+  "owner_type": "product",
+  "owner_id": "product-1",
+  "dashboard_id": "delivery-overview",
+  "type": "federated",
+  "title": "Delivery Overview",
+  "config": {
+    "target_id": "delivery"
+  }
+}
+```
+
+The gateway authenticates at its own hostname before it is framed, resolves the
+target's server-side credential, and passes a signed, short-lived user
+delegation token to the remote service. See
+[Dashboard Federation](dashboard-federation.md) for deployment requirements.
+
 #### Dashboard dividers
 
 Use a diagram with `type: "divider"` to separate groups of metrics. Dividers span

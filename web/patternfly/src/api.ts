@@ -7,6 +7,7 @@ export interface FrontendConfig {
   ai_analytics_url: string
   workflow_base_url: string
   public_api_url?: string
+  federation_gateway_url?: string
   test_mode: boolean
 }
 

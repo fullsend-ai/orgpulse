@@ -92,8 +92,9 @@ through `/workflows/production/{name}`. The proxy sends:
 | `X-Workflow-User-Signature` | Lowercase hex HMAC-SHA256 |
 
 The HMAC input joins these values with newline characters: email, timestamp, HTTP
-method, upstream path (`/workflows/{name}` rather than the client-facing production
-path), exact raw query string, and lowercase hex SHA-256 of the request body. The
+method, logical executor path (`/workflows/{name}` rather than the client-facing
+production path, and regardless of any `WORKFLOW_EXEC_URL` path prefix), exact raw
+query string, and lowercase hex SHA-256 of the request body. The
 executor accepts timestamps for at most five minutes and must reject missing or invalid
 assertions. Both services use `WORKFLOW_IDENTITY_SIGNING_KEY`, falling back to
 `CONFIG_ENCRYPTION_KEY` for compatibility. Deploy the executor with the matching key

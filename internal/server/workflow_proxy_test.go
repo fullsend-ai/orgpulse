@@ -165,6 +165,29 @@ func TestWorkflowIdentitySignatureBindsQueryAndBody(t *testing.T) {
 	}
 }
 
+func TestWorkflowProductionProxyHandler_SignsLogicalPathWithBackendPrefix(t *testing.T) {
+	var capturedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/executor-prefix/workflows/test-workflow" {
+			t.Fatalf("upstream path = %q", r.URL.Path)
+		}
+		capturedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	ctx := withIdentity(context.Background(), Identity{Email: "person@example.com"})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL+"/executor-prefix", allowWorkflow, "shared-secret"))
+	req := httptest.NewRequest(http.MethodGet, "/workflows/production/test-workflow", nil).WithContext(ctx)
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+
+	timestamp := capturedHeaders.Get("X-Workflow-User-Timestamp")
+	if got := capturedHeaders.Get("X-Workflow-User-Signature"); got != workflowIdentitySignature("shared-secret", "person@example.com", timestamp, http.MethodGet, "/workflows/test-workflow", "", nil) {
+		t.Fatalf("X-Workflow-User-Signature = %q", got)
+	}
+}
+
 // TestWorkflowProductionProxyHandler_Logging tests that logging includes request_id.
 func TestWorkflowProductionProxyHandler_Logging(t *testing.T) {
 	var buf bytes.Buffer

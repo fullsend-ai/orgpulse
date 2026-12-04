@@ -141,16 +141,27 @@ func TestWorkflowProductionProxyHandler_ForwardsAuthenticatedUser(t *testing.T) 
 
 	ctx := withIdentity(context.Background(), Identity{Email: "person@example.com"})
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL, allowWorkflow, "shared-secret"))
-	req := httptest.NewRequest("GET", "/workflows/production/test-workflow", nil).WithContext(ctx)
+	mux.HandleFunc("POST /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL, allowWorkflow, "shared-secret"))
+	body := []byte(`{"team":"t1"}`)
+	req := httptest.NewRequest("POST", "/workflows/production/test-workflow?scope=mine", bytes.NewReader(body)).WithContext(ctx)
 	mux.ServeHTTP(httptest.NewRecorder(), req)
 
 	if got := capturedHeaders.Get("X-Workflow-User-Email"); got != "person@example.com" {
 		t.Fatalf("X-Workflow-User-Email = %q", got)
 	}
 	timestamp := capturedHeaders.Get("X-Workflow-User-Timestamp")
-	if got := capturedHeaders.Get("X-Workflow-User-Signature"); got != workflowIdentitySignature("shared-secret", "person@example.com", timestamp, http.MethodGet, "/workflows/test-workflow") {
+	if got := capturedHeaders.Get("X-Workflow-User-Signature"); got != workflowIdentitySignature("shared-secret", "person@example.com", timestamp, http.MethodPost, "/workflows/test-workflow", "scope=mine", body) {
 		t.Fatalf("X-Workflow-User-Signature = %q", got)
+	}
+}
+
+func TestWorkflowIdentitySignatureBindsQueryAndBody(t *testing.T) {
+	signature := workflowIdentitySignature("shared-secret", "person@example.com", "123", http.MethodPost, "/workflows/wf", "scope=mine", []byte(`{"team":"t1"}`))
+	if signature == workflowIdentitySignature("shared-secret", "person@example.com", "123", http.MethodPost, "/workflows/wf", "scope=other", []byte(`{"team":"t1"}`)) {
+		t.Fatal("query string did not change signature")
+	}
+	if signature == workflowIdentitySignature("shared-secret", "person@example.com", "123", http.MethodPost, "/workflows/wf", "scope=mine", []byte(`{"team":"t2"}`)) {
+		t.Fatal("body did not change signature")
 	}
 }
 

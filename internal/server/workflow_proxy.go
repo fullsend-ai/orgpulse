@@ -81,7 +81,7 @@ func workflowProductionProxyHandler(backendURL string, allow workflowAuthorizer,
 				timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 				proxyReq.Header.Set("X-Workflow-User-Email", ident.Email)
 				proxyReq.Header.Set("X-Workflow-User-Timestamp", timestamp)
-				proxyReq.Header.Set("X-Workflow-User-Signature", workflowIdentitySignature(signingKey, ident.Email, timestamp, r.Method, "/workflows/"+name))
+				proxyReq.Header.Set("X-Workflow-User-Signature", workflowIdentitySignature(signingKey, ident.Email, timestamp, r.Method, "/workflows/"+name, r.URL.RawQuery, body))
 			}
 		}
 
@@ -109,7 +109,7 @@ func workflowProductionProxyHandler(backendURL string, allow workflowAuthorizer,
 	}
 }
 
-func workflowIdentitySignature(key, email, timestamp, method, path string) string {
+func workflowIdentitySignature(key, email, timestamp, method, path, rawQuery string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(key))
 	_, _ = mac.Write([]byte(email))
 	_, _ = mac.Write([]byte{'\n'})
@@ -118,6 +118,11 @@ func workflowIdentitySignature(key, email, timestamp, method, path string) strin
 	_, _ = mac.Write([]byte(method))
 	_, _ = mac.Write([]byte{'\n'})
 	_, _ = mac.Write([]byte(path))
+	_, _ = mac.Write([]byte{'\n'})
+	_, _ = mac.Write([]byte(rawQuery))
+	_, _ = mac.Write([]byte{'\n'})
+	digest := sha256.Sum256(body)
+	_, _ = mac.Write([]byte(hex.EncodeToString(digest[:])))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

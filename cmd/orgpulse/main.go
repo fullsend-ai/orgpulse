@@ -132,6 +132,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	workflowIdentitySigningKey := envString(os.Getenv, "WORKFLOW_IDENTITY_SIGNING_KEY", os.Getenv("CONFIG_ENCRYPTION_KEY"))
 	frontendCfg := server.FrontendConfig{
 		AIAnalyticsURL:             os.Getenv("AI_ANALYTICS_URL"),
 		TestMode:                   authTestMode,
@@ -144,7 +145,7 @@ func main() {
 		Membership:                 membership,
 		AuthEmailDomains:           authEmailDomains,
 		AllowPrivateEndpoints:      allowPrivateEndpoints,
-		WorkflowIdentitySigningKey: os.Getenv("CONFIG_ENCRYPTION_KEY"),
+		WorkflowIdentitySigningKey: workflowIdentitySigningKey,
 		WorkflowBaseURL:            workflowBaseURL,
 		PublicAPIURL:               strings.TrimRight(os.Getenv("PUBLIC_API_URL"), "/"),
 		DevLakeSkipTokenTest:       mustBool("DEVLAKE_SKIP_TOKEN_TEST", false),
@@ -238,6 +239,9 @@ func main() {
 	}
 
 	workflowExecURL := envString(os.Getenv, "WORKFLOW_EXEC_URL", "http://localhost:7070")
+	if workflowExecURL != "" && workflowIdentitySigningKey == "" {
+		logger.Warn("WORKFLOW_IDENTITY_SIGNING_KEY is not set: production user-scoped Jira access is disabled")
+	}
 
 	srv := server.New(cfg.Port, cfg.EnablePprof, staticFS, store, configStore, reportSvc, frontendCfg, workflowExec, aiCfg, devlakeSvc, devlakeDB, workflowExecURL)
 	if err := srv.Run(ctx); err != nil {

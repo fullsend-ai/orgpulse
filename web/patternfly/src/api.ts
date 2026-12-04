@@ -152,6 +152,7 @@ export interface JiraTableData {
   tab: string
   columns: string[]
   rows: Record<string, unknown>[]
+  truncated: boolean
 }
 
 export async function fetchJiraTableData(dashboardID: number, tabID: string, signal?: AbortSignal): Promise<JiraTableData> {

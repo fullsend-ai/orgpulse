@@ -76,7 +76,7 @@ export function JiraTableDashboard({ dashboard }: { dashboard: Dashboard }) {
     return <div className="dashboard-empty">This Jira table dashboard has no configured tabs.</div>
   }
   const selectedTab = tabs.find(tab => tab.id === activeTab)
-  const sort = selectedTab?.sort
+  const sort = selectedTab
     ? { ...selectedTab.sort, columns: selectedTab.sortableColumns }
     : undefined
 
@@ -99,7 +99,10 @@ export function JiraTableDashboard({ dashboard }: { dashboard: Dashboard }) {
       <div className="jira-table-dashboard__content" role="tabpanel">
         {loading ? <div className="settings-loader"><div className="diagram-card__spinner" /></div>
           : error ? <div className="dashboard-empty">{error} <button type="button" className="adm-btn adm-btn--primary" onClick={() => setRefresh(value => value + 1)}>Retry</button></div>
-            : data ? <DataTable data={data} sort={sort} />
+            : data ? <>
+              {data.truncated && <div className="jira-table-dashboard__notice">Showing the first 100 Jira issues. Refine this tab&apos;s JQL query to see fewer results.</div>}
+              <DataTable data={data} sort={sort} />
+            </>
               : null}
       </div>
     </section>

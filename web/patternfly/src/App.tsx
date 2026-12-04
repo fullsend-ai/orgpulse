@@ -197,9 +197,12 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     const scopes = dashboardScopes(orgs, allProducts, selectedOrg, selectedProduct, selectedTeam)
+    const isSystemDashboard = (dashboardID: string) => systemDashboards.some(dashboard => dashboard.dashboard_id === dashboardID)
     if (scopes.length === 0) {
       setDashboards([])
-      if (pendingDashboard.current === SYSTEM_FULLSEND_DASHBOARD_ID || activeDashboard === SYSTEM_FULLSEND_DASHBOARD_ID) setActiveDashboard(SYSTEM_FULLSEND_DASHBOARD_ID)
+      if (pendingDashboard.current && isSystemDashboard(pendingDashboard.current)) setActiveDashboard(pendingDashboard.current)
+      else if (isSystemDashboard(activeDashboard)) setActiveDashboard(activeDashboard)
+      else if (pendingDashboard.current === SYSTEM_FULLSEND_DASHBOARD_ID || activeDashboard === SYSTEM_FULLSEND_DASHBOARD_ID) setActiveDashboard(SYSTEM_FULLSEND_DASHBOARD_ID)
       else setActiveDashboard('')
       return
     }
@@ -210,9 +213,9 @@ export function App() {
         const list = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
         setDashboards(list)
         const pending = pendingDashboard.current
-        if (pending && list.some(d => d.dashboard_id === pending)) {
+        if (pending && (list.some(d => d.dashboard_id === pending) || isSystemDashboard(pending))) {
           setActiveDashboard(pending)
-        } else if (activeDashboard !== SYSTEM_FULLSEND_DASHBOARD_ID) {
+        } else if (!isSystemDashboard(activeDashboard)) {
           setActiveDashboard(list.length > 0 ? list[0]!.dashboard_id : '')
         }
         pendingDashboard.current = ''
@@ -224,7 +227,7 @@ export function App() {
         pendingDashboard.current = ''
       })
     return () => { cancelled = true }
-  }, [orgs, allProducts, selectedOrg, selectedProduct, selectedTeam])
+  }, [orgs, allProducts, selectedOrg, selectedProduct, selectedTeam, systemDashboards])
 
   useEffect(() => {
     let cancelled = false
@@ -338,6 +341,7 @@ export function App() {
   const isExternalDashboard = currentDashboard?.type === 'external'
   const isFederatedDashboard = currentDashboard?.type === 'federated'
   const isJiraTableDashboard = currentDashboard?.type === 'jira-table'
+  const isSystemJiraTableDashboard = isJiraTableDashboard && currentDashboard?.owner_type === 'system'
   const isOrgDashboard = currentDashboard?.type === 'org-dashboard'
   const isAggregateDashboard = isProductDashboard || isOrgDashboard
   const usesRepos = !isStationUsage && !isIssueDashboard && usesRepoFilter(currentDashboard?.type)
@@ -448,7 +452,7 @@ export function App() {
         />
         {!scopeReady ? (
           <div className="settings-loader"><div className="diagram-card__spinner" /></div>
-        ) : noAccess && !isSystemFullsend ? (
+        ) : noAccess && !isSystemFullsend && !isSystemJiraTableDashboard ? (
           <div className="dashboard-content">
             <div className="dashboard-empty">You do not have access to an organization, product, or team.</div>
           </div>

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -33,7 +34,7 @@ func TestJiraTableDashboardQueriesPersonalToken(t *testing.T) {
 		if len(request.Fields) != 2 || request.Fields[0] != "status" || request.Fields[1] != "summary" {
 			t.Fatalf("fields = %#v", request.Fields)
 		}
-		_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-1","fields":{"summary":"Investigate dashboard","status":{"name":"In Progress"}}}]}`))
+		_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-1","fields":{"summary":"Investigate dashboard","status":{"name":"In Progress"}}}],"nextPageToken":"more"}`))
 	}))
 	defer jira.Close()
 
@@ -78,8 +79,9 @@ func TestJiraTableDashboardQueriesPersonalToken(t *testing.T) {
 		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
 	}
 	var result struct {
-		Columns []string         `json:"columns"`
-		Rows    []map[string]any `json:"rows"`
+		Columns   []string         `json:"columns"`
+		Rows      []map[string]any `json:"rows"`
+		Truncated bool             `json:"truncated"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
 		t.Fatal(err)
@@ -87,9 +89,16 @@ func TestJiraTableDashboardQueriesPersonalToken(t *testing.T) {
 	if len(result.Columns) != 3 || len(result.Rows) != 1 {
 		t.Fatalf("table = %#v", result)
 	}
+	if !result.Truncated {
+		t.Fatal("table response was not marked truncated")
+	}
 	key, ok := result.Rows[0]["Key"].(map[string]any)
 	if !ok || key["href"] != jira.URL+"/browse/OPS-1" {
 		t.Fatalf("key cell = %#v", result.Rows[0]["Key"])
+	}
+	lines, ok := key["lines"].([]any)
+	if !ok || len(lines) != 1 {
+		t.Fatalf("key lines = %#v", key["lines"])
 	}
 }
 
@@ -115,7 +124,7 @@ func TestJiraTableResponseRendersSpecialCells(t *testing.T) {
 			"status":   map[string]any{"name": "In Progress"},
 			"progress": map[string]any{"progress": float64(3), "total": float64(5)},
 		},
-	}})
+	}}, false)
 	rows := response["rows"].([]map[string]any)
 	workflow := rows[0]["Workflow"].(map[string]any)["knots"].([]map[string]string)
 	if workflow[0]["state"] != "complete" || workflow[1]["state"] != "current" || workflow[2]["state"] != "upcoming" {
@@ -128,5 +137,29 @@ func TestJiraTableResponseRendersSpecialCells(t *testing.T) {
 	emptyProgress := jiraTableProgress(map[string]any{"progress": float64(0), "total": float64(0)}, "Progress")["progress"].(map[string]any)
 	if emptyProgress["detail"] != "No progress recorded" {
 		t.Fatalf("empty progress = %#v", emptyProgress)
+	}
+}
+
+func TestJiraTableStringExtractsADFText(t *testing.T) {
+	value := map[string]any{
+		"type": "doc",
+		"content": []any{
+			map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": "First paragraph"}}},
+			map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": "Second paragraph"}}},
+		},
+	}
+	if got := jiraTableString(value); got != "First paragraph\nSecond paragraph" {
+		t.Fatalf("ADF text = %q", got)
+	}
+}
+
+func TestPersonalConnectionMarksMissingTokens(t *testing.T) {
+	store := database.NewMemStore()
+	_, err := personalConnection(t.Context(), store, "person@example.test", "jira")
+	if !errors.Is(err, errPersonalTokenNotConfigured) {
+		t.Fatalf("missing token error = %v", err)
+	}
+	if err.Error() != "no personal jira token configured" {
+		t.Fatalf("missing token message = %q", err)
 	}
 }

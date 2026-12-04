@@ -8,9 +8,9 @@ interface TableData {
 }
 
 interface TableSort {
-  column: string
-  direction: 'asc' | 'desc'
   columns: string[]
+  column?: string
+  direction?: 'asc' | 'desc'
 }
 
 type CellFormat = 'emphasis' | 'muted' | 'success' | 'warning' | 'danger'
@@ -103,6 +103,17 @@ function cellProgress(raw: unknown): { value: number; max: number; label: string
   }
 }
 
+function cellSortValue(raw: unknown): string {
+  const progress = cellProgress(raw)
+  if (progress) return String(progress.value)
+  const knots = knotStates(raw)
+  if (knots) {
+    const current = knots.findIndex(knot => knot.state === 'current')
+    return String(current >= 0 ? current : knots.filter(knot => knot.state === 'complete').length)
+  }
+  return cellLines(raw).map(line => line.text).join(' ')
+}
+
 function PhaseKnots({ knots }: { knots: Knot[] }) {
   return (
     <span className="diagram-table-knots" aria-label={`Phase progress: ${knots.map(knot => knot.tooltip).join(', ')}`}>
@@ -146,8 +157,8 @@ export function DataTable({ data, onDeepLink, sort }: { data: TableData; onDeepL
   const groupedRows = useMemo(() => {
     const sortedRows = sortColumn && sort?.columns.includes(sortColumn)
       ? [...rows].sort((left, right) => {
-        const leftValue = cellLines(left[sortColumn] ?? '').map(line => line.text).join(' ')
-        const rightValue = cellLines(right[sortColumn] ?? '').map(line => line.text).join(' ')
+        const leftValue = cellSortValue(left[sortColumn] ?? '')
+        const rightValue = cellSortValue(right[sortColumn] ?? '')
         const comparison = leftValue.localeCompare(rightValue, undefined, { numeric: true, sensitivity: 'base' })
         return sortDirection === 'asc' ? comparison : -comparison
       })

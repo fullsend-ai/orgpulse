@@ -535,10 +535,10 @@ permissions remain user-scoped. It has no diagrams.
 Fields use `key` or `fields.<jira-field>[.<property>]`; `cell_type` can be
 `text`, `link`, `knots`, or `progress`. A `knots` field includes ordered
 `knots` with Jira status `value` and display `label`; a `progress` field reads
-Jira's `fields.progress.progress` and `fields.progress.total`. `format` accepts the shared table formats `emphasis`,
-`muted`, `success`, `warning`, and `danger`. Set `sortable: true` on fields
-that users may sort and optionally set the tab's initial `sort` with the field
-path and `asc` or `desc` direction.
+Jira's `fields.progress.progress` and `fields.progress.total`. `format` accepts
+the shared table formats `emphasis`, `muted`, `success`, `warning`, and
+`danger`. Set `sortable: true` on fields that users may sort and optionally set
+the tab's initial `sort` with the field path and `asc` or `desc` direction.
 
 ```json
 {
@@ -566,6 +566,8 @@ path and `asc` or `desc` direction.
 ```
 
 Each viewer must configure a Jira personal token in **Settings → Tokens**.
+Each tab displays up to 100 issues; the dashboard warns when Jira reports more
+matching results, so the JQL can be refined.
 
 #### Dashboard dividers
 

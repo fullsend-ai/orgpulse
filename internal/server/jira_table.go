@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -179,20 +180,25 @@ func jiraTableDataHandler(store database.ConfigStore, outbound outboundConfig) h
 		}
 		conn, err := personalConnection(r.Context(), store, ident.Email, "jira")
 		if err != nil {
-			writeError(w, http.StatusPreconditionFailed, "configure a personal Jira token in Settings to use this dashboard")
+			if errors.Is(err, errPersonalTokenNotConfigured) {
+				writeError(w, http.StatusPreconditionFailed, "configure a personal Jira token in Settings to use this dashboard")
+			} else {
+				slog.Error("jira-table: read personal Jira token", "dashboard_id", dashboardID, "error", err)
+				writeError(w, http.StatusInternalServerError, "database error")
+			}
 			return
 		}
 		if err := netguard.ValidateURL(conn.endpoint, outbound.AllowPrivate); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid personal Jira endpoint")
 			return
 		}
-		issues, err := queryJiraTable(r, extHTTPClient(outbound), conn, replaceJiraTableVariables(tab.JQL, config.Variables), tab.Fields)
+		issues, truncated, err := queryJiraTable(r, extHTTPClient(outbound), conn, replaceJiraTableVariables(tab.JQL, config.Variables), tab.Fields)
 		if err != nil {
 			slog.Warn("jira-table: query failed", "dashboard_id", dashboardID, "tab", tab.ID, "error", err)
 			writeError(w, http.StatusBadGateway, "Jira query failed")
 			return
 		}
-		writeJSON(w, http.StatusOK, jiraTableResponse(tab, jiraBaseURL(conn.endpoint), issues))
+		writeJSON(w, http.StatusOK, jiraTableResponse(tab, jiraBaseURL(conn.endpoint), issues, truncated))
 	}
 }
 
@@ -212,7 +218,7 @@ func replaceJiraTableVariables(jql string, variables map[string]string) string {
 	})
 }
 
-func queryJiraTable(r *http.Request, client *http.Client, conn sourceConn, jql string, fields []jiraTableField) ([]map[string]any, error) {
+func queryJiraTable(r *http.Request, client *http.Client, conn sourceConn, jql string, fields []jiraTableField) ([]map[string]any, bool, error) {
 	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
@@ -223,40 +229,41 @@ func queryJiraTable(r *http.Request, client *http.Client, conn sourceConn, jql s
 		"fields":     requestedFields,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("encode Jira request: %w", err)
+		return nil, false, fmt.Errorf("encode Jira request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, jiraBaseURL(conn.endpoint)+"/rest/api/3/search/jql", bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("build Jira request: %w", err)
+		return nil, false, fmt.Errorf("build Jira request: %w", err)
 	}
 	req.SetBasicAuth(conn.username, conn.token)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request Jira: %w", err)
+		return nil, false, fmt.Errorf("request Jira: %w", err)
 	}
 	defer response.Body.Close()
 	bodyBytes, err := io.ReadAll(io.LimitReader(response.Body, maxJiraTableResponse+1))
 	if err != nil {
-		return nil, fmt.Errorf("read Jira response: %w", err)
+		return nil, false, fmt.Errorf("read Jira response: %w", err)
 	}
 	if len(bodyBytes) > maxJiraTableResponse {
-		return nil, fmt.Errorf("Jira response exceeds %d bytes", maxJiraTableResponse)
+		return nil, false, fmt.Errorf("Jira response exceeds %d bytes", maxJiraTableResponse)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("Jira returned %d", response.StatusCode)
+		return nil, false, fmt.Errorf("Jira returned %d", response.StatusCode)
 	}
 	var result struct {
-		Issues []map[string]any `json:"issues"`
+		Issues        []map[string]any `json:"issues"`
+		NextPageToken string           `json:"nextPageToken"`
 	}
 	if err := json.Unmarshal(bodyBytes, &result); err != nil {
-		return nil, fmt.Errorf("decode Jira response: %w", err)
+		return nil, false, fmt.Errorf("decode Jira response: %w", err)
 	}
 	if result.Issues == nil {
 		result.Issues = []map[string]any{}
 	}
-	return result.Issues, nil
+	return result.Issues, result.NextPageToken != "", nil
 }
 
 func jiraTableRequestedFields(fields []jiraTableField) []string {
@@ -276,7 +283,7 @@ func jiraTableRequestedFields(fields []jiraTableField) []string {
 	return requested
 }
 
-func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any) map[string]any {
+func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any, truncated bool) map[string]any {
 	columns := make([]string, len(tab.Fields))
 	for i, field := range tab.Fields {
 		columns[i] = field.Label
@@ -290,7 +297,11 @@ func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any
 			if field.CellType == "link" {
 				key := jiraTableString(issue["key"])
 				if key != "" {
-					row[field.Label] = map[string]any{"display": text, "href": baseURL + "/browse/" + key}
+					cell := map[string]any{"display": text, "href": baseURL + "/browse/" + key}
+					if field.Format != "" {
+						cell["lines"] = []map[string]string{{"text": text, "format": field.Format}}
+					}
+					row[field.Label] = cell
 					continue
 				}
 			}
@@ -315,9 +326,10 @@ func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any
 		rows = append(rows, row)
 	}
 	return map[string]any{
-		"tab":     tab.ID,
-		"columns": columns,
-		"rows":    rows,
+		"tab":       tab.ID,
+		"columns":   columns,
+		"rows":      rows,
+		"truncated": truncated,
 	}
 }
 
@@ -409,6 +421,36 @@ func jiraTableString(value any) string {
 				return text
 			}
 		}
+		if _, ok := typed["content"]; ok {
+			return jiraADFText(typed)
+		}
 	}
-	return fmt.Sprint(value)
+	return ""
+}
+
+func jiraADFText(value any) string {
+	var text strings.Builder
+	var walk func(any)
+	walk = func(item any) {
+		switch node := item.(type) {
+		case map[string]any:
+			if value, ok := node["text"].(string); ok {
+				text.WriteString(value)
+			}
+			if content, ok := node["content"].([]any); ok {
+				for _, child := range content {
+					walk(child)
+				}
+				if node["type"] == "paragraph" {
+					text.WriteByte('\n')
+				}
+			}
+		case []any:
+			for _, child := range node {
+				walk(child)
+			}
+		}
+	}
+	walk(value)
+	return strings.TrimSpace(text.String())
 }

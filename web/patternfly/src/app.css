@@ -684,6 +684,13 @@
   min-height: 0;
 }
 
+.jira-table-dashboard__notice {
+  margin-bottom: var(--pf-t--global--spacer--sm);
+  padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+  background: var(--pf-t--global--background--color--warning--default);
+  border-radius: var(--pf-t--global--border--radius--small);
+}
+
 .jira-table-dashboard__content .diagram-table-wrapper {
   height: 100%;
   overflow-y: auto;

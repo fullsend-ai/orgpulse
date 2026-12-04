@@ -524,6 +524,55 @@ target's server-side credential, and passes a signed, short-lived user
 delegation token to the remote service. See
 [Dashboard Federation](dashboard-federation.md) for deployment requirements.
 
+#### Jira table dashboards
+
+A `jira-table` dashboard renders full-width, tabbed tables from Jira. Each
+viewer runs the configured JQL with their own personal Jira token, so Jira
+permissions remain user-scoped. It has no diagrams.
+
+`config.variables` stores reusable string values. JQL references them as
+`{{variable_name}}`. Each tab requires an ID, name, JQL, and ordered fields.
+Fields use `key` or `fields.<jira-field>[.<property>]`; `cell_type` can be
+`text`, `link`, `knots`, or `progress`. A `knots` field includes ordered
+`knots` with Jira status `value` and display `label`; a `progress` field reads
+Jira's `fields.progress.progress` and `fields.progress.total`. `format` accepts
+the shared table formats `emphasis`, `muted`, `success`, `warning`, and
+`danger`. Set `sortable: true` on fields that users may sort and optionally set
+the tab's initial `sort` with the field path and `asc` or `desc` direction.
+
+```json
+{
+  "owner_type": "team",
+  "owner_id": "team-1",
+  "dashboard_id": "my-jira-work",
+  "type": "jira-table",
+  "title": "My Jira Work",
+  "config": {
+    "variables": {"assignee": "currentUser()"},
+    "tabs": [{
+      "id": "open",
+      "name": "Open issues",
+      "jql": "assignee = {{assignee}} AND statusCategory != Done ORDER BY updated DESC",
+      "fields": [
+        {"field": "key", "label": "Key", "cell_type": "link", "format": "emphasis"},
+        {"field": "fields.summary", "label": "Summary"},
+        {"field": "fields.status.name", "label": "Status", "format": "warning"},
+        {"field": "fields.updated", "label": "Updated", "sortable": true}
+      ],
+      "sort": {"field": "fields.updated", "direction": "desc"}
+    }]
+  }
+}
+```
+
+Each viewer must configure a Jira personal token in **Settings → Tokens**.
+Each tab displays up to 100 issues; the dashboard warns when Jira reports more
+matching results, so the JQL can be refined.
+
+When DevLake is not configured, `POST /api/v1/devlake/test-connection` still
+tests Jira credentials directly for personal-token setup. Other plugin tests
+return `success: false` until DevLake is configured.
+
 #### Dashboard dividers
 
 Use a diagram with `type: "divider"` to separate groups of metrics. Dividers span

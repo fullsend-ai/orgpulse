@@ -97,6 +97,7 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("GET /api/v1/data-freshness", auth(dataFreshnessHandler(store, devlakeSvc, devlakeDB)))
 	mux.Handle("POST /api/v1/dashboards", auth(dashboardCreateTeamAwareHandler(store)))
 	mux.Handle("GET /api/v1/dashboards/{id}", auth(dashboardGetHandler(store)))
+	mux.Handle("GET /api/v1/dashboards/{id}/jira-tables/{tab}", auth(jiraTableDataHandler(store, opts.outbound)))
 	mux.Handle("PUT /api/v1/dashboards/{id}", auth(dashboardUpdateTeamAwareHandler(store)))
 	mux.Handle("DELETE /api/v1/dashboards/{id}", auth(dashboardDeleteTeamAwareHandler(store)))
 
@@ -203,7 +204,6 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 		mux.Handle("GET /api/v1/devlake/teams/{teamId}/existing-scopes/{plugin}", auth(devlakeExistingScopesHandler(devlakeSvc)))
 		mux.Handle("GET /api/v1/devlake/teams/{teamId}/browse-remote/{plugin}", auth(devlakeBrowseRemoteHandler(devlakeSvc)))
 		mux.Handle("GET /api/v1/devlake/teams/{teamId}/browse-remote-count/{plugin}", auth(devlakeBrowseRemoteCountHandler(devlakeSvc)))
-		mux.Handle("POST /api/v1/devlake/test-connection", auth(devlakeTestConnectionHandler(devlakeSvc)))
 		mux.Handle("POST /api/v1/devlake/proxy-browse", auth(devlakeProxyBrowseHandler(devlakeSvc)))
 		mux.Handle("POST /api/v1/devlake/proxy-lookup", auth(devlakeProxyLookupHandler(devlakeSvc)))
 		mux.Handle("POST /api/v1/devlake/proxy-jira-meta", auth(devlakeProxyJiraMetaHandler(devlakeSvc)))
@@ -221,6 +221,7 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("GET /api/v1/personal-tokens", auth(personalTokensGetHandler(store)))
 	mux.Handle("PUT /api/v1/personal-tokens/{plugin}", auth(personalTokenPutHandler(store, opts.outbound)))
 	mux.Handle("DELETE /api/v1/personal-tokens/{plugin}", auth(personalTokenDeleteHandler(store)))
+	mux.Handle("POST /api/v1/devlake/test-connection", auth(devlakeTestConnectionHandler(devlakeSvc, opts.outbound)))
 	mux.Handle("GET /api/v1/workflow-tokens", admin(workflowTokenListHandler(store)))
 	mux.Handle("POST /api/v1/workflow-tokens", admin(workflowTokenCreateHandler(store)))
 	mux.Handle("PUT /api/v1/workflow-tokens/{key}", admin(workflowTokenUpdateHandler(store)))
@@ -539,8 +540,8 @@ func validateDiagramParams(diagrams []database.DiagramRow) string {
 }
 
 func validateDashboardDiagrams(dashboardType string, diagrams []database.DiagramRow) string {
-	if dashboardType == "external" && len(diagrams) > 0 {
-		return "external dashboards cannot have diagrams"
+	if (dashboardType == "external" || dashboardType == "jira-table") && len(diagrams) > 0 {
+		return dashboardType + " dashboards cannot have diagrams"
 	}
 	if dashboardType == "federated" {
 		return federationDashboardDiagrams(diagrams)
@@ -556,6 +557,8 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 			return "external dashboard config.url is required"
 		case "federated":
 			return federationTargetRequired
+		case "jira-table":
+			return jiraTableConfigRequired
 		default:
 			return ""
 		}
@@ -566,6 +569,8 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 	switch dashboardType {
 	case "federated":
 		return federationDashboardConfig(config)
+	case "jira-table":
+		return validateJiraTableDashboardConfig(config)
 	case "external":
 	default:
 		return ""
@@ -3146,7 +3151,7 @@ func devlakeBrowseRemoteCountHandler(svc *devlake.Service) http.HandlerFunc {
 	}
 }
 
-func devlakeTestConnectionHandler(svc *devlake.Service) http.HandlerFunc {
+func devlakeTestConnectionHandler(svc *devlake.Service, outbound outboundConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var entry devlake.ConnectionEntry
 		if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
@@ -3165,6 +3170,19 @@ func devlakeTestConnectionHandler(svc *devlake.Service) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "organization is required for Codecov connections")
 			return
 		}
+		if svc == nil || !svc.Enabled() {
+			if entry.Plugin != "jira" {
+				writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": "DevLake is not configured; only Jira personal token tests are available"})
+				return
+			}
+			if err := testPersonalJiraConnection(r.Context(), entry, outbound); err != nil {
+				slog.Warn("test personal Jira connection failed", "endpoint", entry.Endpoint, "err", err)
+				writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Connection successful"})
+			return
+		}
 		result, err := svc.TestConnection(r.Context(), entry)
 		if err != nil {
 			slog.Warn("test-connection failed", "plugin", entry.Plugin, "endpoint", entry.Endpoint, "err", err)
@@ -3177,6 +3195,35 @@ func devlakeTestConnectionHandler(svc *devlake.Service) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}
+}
+
+func testPersonalJiraConnection(ctx context.Context, entry devlake.ConnectionEntry, outbound outboundConfig) error {
+	if err := netguard.ValidateURL(entry.Endpoint, outbound.AllowPrivate); err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, jiraBaseURL(entry.Endpoint)+"/rest/api/2/myself", nil)
+	if err != nil {
+		return err
+	}
+	request.SetBasicAuth(entry.Username, entry.Token)
+	request.Header.Set("Accept", "application/json")
+	client := extHTTPClient(outbound)
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 512))
+	if err != nil {
+		return err
+	}
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("Jira returned %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 func devlakeProxyLookupHandler(svc *devlake.Service) http.HandlerFunc {

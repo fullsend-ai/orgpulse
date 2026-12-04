@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,20 @@ import (
 	"github.com/fullsend-ai/orgpulse/internal/database"
 	"github.com/fullsend-ai/orgpulse/internal/netguard"
 )
+
+var errPersonalTokenNotConfigured = errors.New("personal token not configured")
+
+type personalTokenNotConfiguredError struct {
+	plugin string
+}
+
+func (err personalTokenNotConfiguredError) Error() string {
+	return fmt.Sprintf("no personal %s token configured", err.plugin)
+}
+
+func (err personalTokenNotConfiguredError) Unwrap() error {
+	return errPersonalTokenNotConfigured
+}
 
 // outboundConfig controls requests to user-supplied personal endpoints.
 type outboundConfig struct {
@@ -239,7 +254,7 @@ func personalConnection(ctx context.Context, store database.ConfigStore, email, 
 	tok := cfg["personal_"+plugin+"_token"]
 	ep := cfg["personal_"+plugin+"_endpoint"]
 	if tok == "" || ep == "" {
-		return sourceConn{}, fmt.Errorf("no personal %s token configured", plugin)
+		return sourceConn{}, personalTokenNotConfiguredError{plugin: plugin}
 	}
 	return sourceConn{
 		plugin:   plugin,

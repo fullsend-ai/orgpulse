@@ -51,6 +51,69 @@
     ]
   },
   {
+    "owner_type": "system",
+    "owner_id": "system",
+    "dashboard_id": "jira-table-example",
+    "type": "jira-table",
+    "title": "My Jira Work",
+    "description": "Example personal Jira tables. Configure a Jira API token under Settings → Tokens.",
+    "icon": "TableIcon",
+    "category": "Personal",
+    "config": {
+      "variables": {
+        "assignee": "currentUser()",
+        "done_category": "Done"
+      },
+      "tabs": [
+        {
+          "id": "open",
+          "name": "Open issues",
+          "jql": "assignee = {{assignee}} AND statusCategory != {{done_category}} ORDER BY updated DESC",
+          "fields": [
+            {"field": "key", "label": "Key", "cell_type": "link", "format": "emphasis", "sortable": true},
+            {"field": "fields.summary", "label": "Summary", "sortable": true},
+            {"field": "fields.status.name", "label": "Status", "format": "warning"},
+            {"field": "fields.updated", "label": "Updated", "format": "muted", "sortable": true}
+          ],
+          "sort": {"field": "fields.updated", "direction": "desc"}
+        },
+        {
+          "id": "recent",
+          "name": "Recently updated",
+          "jql": "assignee = {{assignee}} ORDER BY updated DESC",
+          "fields": [
+            {"field": "key", "label": "Key", "cell_type": "link", "format": "emphasis", "sortable": true},
+            {"field": "fields.summary", "label": "Summary", "sortable": true},
+            {"field": "fields.priority.name", "label": "Priority"},
+            {"field": "fields.updated", "label": "Updated", "format": "muted", "sortable": true}
+          ],
+          "sort": {"field": "fields.updated", "direction": "desc"}
+        },
+        {
+          "id": "cell-types",
+          "name": "Cell type examples",
+          "jql": "assignee = {{assignee}} AND statusCategory != {{done_category}} ORDER BY updated DESC",
+          "fields": [
+            {"field": "key", "label": "Key", "cell_type": "link", "format": "emphasis"},
+            {
+              "field": "fields.status.name",
+              "label": "Workflow",
+              "cell_type": "knots",
+              "knots": [
+                {"value": "To Do", "label": "To Do"},
+                {"value": "In Progress", "label": "In Progress"},
+                {"value": "Done", "label": "Done"}
+              ]
+            },
+            {"field": "fields.progress", "label": "Progress", "cell_type": "progress"},
+            {"field": "fields.summary", "label": "Summary"}
+          ]
+        }
+      ]
+    },
+    "diagrams": []
+  },
+  {
     "dashboard_id": "prcycletime",
     "type": "prcycletime",
     "title": "PR Cycle Time",

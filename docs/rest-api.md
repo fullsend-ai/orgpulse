@@ -479,7 +479,11 @@ POST /api/v1/dashboards
 }
 ```
 
-Required fields: `owner_type`, `owner_id`, `dashboard_id`, `type`, `title`. All other fields are optional. A diagram's `params`, when present, must be a JSON object; anything else returns `400`.
+Required fields: `owner_type`, `owner_id`, `dashboard_id`, `type`, `title`.
+All other fields are optional. A diagram's `params`, when present, must be a
+JSON object; anything else returns `400`. Diagram positions must be unique
+within a dashboard; duplicate positions return `400`. An omitted position
+defaults to `0`, so every diagram after the first must set its own position.
 
 #### External dashboards
 

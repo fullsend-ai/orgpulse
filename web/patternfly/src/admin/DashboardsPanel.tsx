@@ -32,6 +32,26 @@ interface Dashboard {
   diagrams?: DiagramConfig[]
 }
 
+function parseDiagrams(raw: string): DiagramConfig[] {
+  const diagrams: unknown = JSON.parse(raw)
+  if (!Array.isArray(diagrams)) throw new Error('Diagrams must be a JSON array')
+  const positions = new Set<number>()
+  for (const diagram of diagrams) {
+    if (!diagram || typeof diagram !== 'object' || Array.isArray(diagram)) {
+      throw new Error('Each diagram must be a JSON object')
+    }
+    const position = (diagram as { position?: unknown }).position
+    if (!Number.isInteger(position) || (position as number) < 0) {
+      throw new Error('Each diagram requires a non-negative integer position')
+    }
+    if (positions.has(position as number)) {
+      throw new Error(`Duplicate diagram position: ${position}`)
+    }
+    positions.add(position as number)
+  }
+  return diagrams as DiagramConfig[]
+}
+
 export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: boolean }) {
   const { toast, openModal, closeModal, confirm, consumeNavParams } = useAdmin()
   const [items, setItems] = useState<Dashboard[]>([])
@@ -86,6 +106,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let federationTargetID = ''
     let federationView = ''
     let configJson = ''
+    let diagramsJson = '[]'
     const Form = () => {
       const [fOwnerType, setFOwnerType] = useState(dashOwnerType)
       const [fOwnerId, setFOwnerId] = useState(dashOwnerId)
@@ -99,9 +120,11 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fFederationTargetID, setFFederationTargetID] = useState(federationTargetID)
       const [fFederationView, setFFederationView] = useState(federationView)
       const [fConfig, setFConfig] = useState(configJson)
+      const [fDiagrams, setFDiagrams] = useState(diagramsJson)
+      const [diagramError, setDiagramError] = useState('')
       dashOwnerType = fOwnerType; dashOwnerId = fOwnerId; dashboardId = fDashId
       type = fType; title = fTitle; description = fDesc; icon = fIcon; category = fCategory
-      externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView; configJson = fConfig
+      externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView; configJson = fConfig; diagramsJson = fDiagrams
       return (
         <div>
           <h3 className="adm-modal-title">Add Dashboard</h3>
@@ -124,18 +147,41 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
             <label>Federation View<input value={fFederationView} onChange={e => setFFederationView(e.target.value)} placeholder="e.g. team-tracker::org-dashboard" aria-describedby="federation-view-add-help" /></label>
             <small id="federation-view-add-help">Optional target-specific view ID. Valid values come from the federation target; leave blank for its default view.</small>
            </>}
-          {fType !== 'external' && fType !== 'federated' && <><label>Config (JSON, optional)</label><textarea className="adm-code-textarea" value={fConfig} onChange={e => setFConfig(e.target.value)} rows={8} placeholder={fType === 'jira-table' ? '{"variables":{"assignee":"currentUser()"},"tabs":[...]}' : undefined} /></>}
+           {fType !== 'external' && fType !== 'federated' && <><label>Config (JSON, optional)</label><textarea className="adm-code-textarea" value={fConfig} onChange={e => setFConfig(e.target.value)} rows={8} placeholder={fType === 'jira-table' ? '{"variables":{"assignee":"currentUser()"},"tabs":[...]}' : undefined} /></>}
+          {fType !== 'external' && fType !== 'federated' && fType !== 'jira-table' && <>
+            <label htmlFor="add-dashboard-diagrams">Diagrams (JSON)</label>
+            <textarea
+              id="add-dashboard-diagrams"
+              className="adm-code-textarea"
+              value={fDiagrams}
+              onChange={e => { setFDiagrams(e.target.value); setDiagramError('') }}
+              rows={10}
+              aria-invalid={!!diagramError}
+              aria-describedby="add-dashboard-diagrams-help"
+            />
+            <small id="add-dashboard-diagrams-help">Enter a JSON array of diagrams. Each diagram needs a unique, non-negative integer position.</small>
+            {diagramError && <p className="adm-form-error" role="alert">{diagramError}</p>}
+          </>}
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
               try {
+                let diagrams: DiagramConfig[] = []
+                if (type !== 'external' && type !== 'federated' && type !== 'jira-table') {
+                  try { diagrams = parseDiagrams(diagramsJson) } catch (e) {
+                    const message = e instanceof Error ? e.message : 'Invalid diagrams JSON'
+                    setDiagramError(message)
+                    toast(message, 'error')
+                    return
+                  }
+                }
                 let config: unknown
                 if (type === 'external') {
                   config = { url: externalURL.trim() }
                 } else if (type === 'federated') {
                   config = { target_id: federationTargetID.trim(), ...(federationView.trim() ? { view: federationView.trim() } : {}) }
                 } else {
-                  config = configJson.trim() ? JSON.parse(configJson) : undefined
+                  try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
                 }
                 await adminApi('POST', '/api/v1/dashboards', {
                   owner_type: dashOwnerType, owner_id: dashOwnerId,
@@ -144,6 +190,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
                   icon: icon || undefined,
                   category: category || undefined,
                   config,
+                  diagrams,
                 })
                 toast('Dashboard created', 'success'); closeModal(); void load()
               } catch (e) {
@@ -173,7 +220,6 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let chatUrl = full.chat_url || ''
     let aiAnalyticsUrl = full.ai_analytics_url || ''
     let defaultSource = full.default_source || ''
-    let connectionId = full.connection_id || ''
     let jiraProject = full.jira_project || ''
     let icon = full.icon || ''
     let category = full.category || ''
@@ -197,7 +243,6 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fChatUrl, setFChatUrl] = useState(chatUrl)
       const [fAiUrl, setFAiUrl] = useState(aiAnalyticsUrl)
       const [fDefaultSrc, setFDefaultSrc] = useState(defaultSource)
-      const [fConnId, setFConnId] = useState(connectionId)
       const [fJira, setFJira] = useState(jiraProject)
       const [fIcon, setFIcon] = useState(icon)
       const [fCategory, setFCategory] = useState(category)
@@ -206,9 +251,10 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fFederationTargetID, setFFederationTargetID] = useState(federationTargetID)
       const [fFederationView, setFFederationView] = useState(federationView)
       const [fDiagrams, setFDiagrams] = useState(diagramsJson)
+      const [diagramError, setDiagramError] = useState('')
       dashboardId = fDashId; type = fType; title = fTitle; description = fDesc
       chatUrl = fChatUrl; aiAnalyticsUrl = fAiUrl; defaultSource = fDefaultSrc
-      connectionId = fConnId; jiraProject = fJira; icon = fIcon; category = fCategory
+      jiraProject = fJira; icon = fIcon; category = fCategory
       configJson = fConfig; externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView; diagramsJson = fDiagrams
       return (
         <div>
@@ -242,23 +288,32 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           <label>Chat URL<input value={fChatUrl} onChange={e => setFChatUrl(e.target.value)} /></label>
           <label>AI Analytics URL<input value={fAiUrl} onChange={e => setFAiUrl(e.target.value)} /></label>
           <label>Default Source<input value={fDefaultSrc} onChange={e => setFDefaultSrc(e.target.value)} /></label>
-          <label>Connection ID<input value={fConnId} onChange={e => setFConnId(e.target.value)} /></label>
           <label>Jira Project<input value={fJira} onChange={e => setFJira(e.target.value)} /></label>
           {fType !== 'external' && fType !== 'federated' && fType !== 'jira-table' && <>
-            <label>Diagrams (JSON)</label>
+            <label htmlFor="edit-dashboard-diagrams">Diagrams (JSON)</label>
             <textarea
+              id="edit-dashboard-diagrams"
               className="adm-code-textarea"
               value={fDiagrams}
-              onChange={e => setFDiagrams(e.target.value)}
+              onChange={e => { setFDiagrams(e.target.value); setDiagramError('') }}
               rows={10}
+              aria-invalid={!!diagramError}
+              aria-describedby="edit-dashboard-diagrams-help"
             />
+            <small id="edit-dashboard-diagrams-help">Enter a JSON array of diagrams. Each diagram needs a unique, non-negative integer position.</small>
+            {diagramError && <p className="adm-form-error" role="alert">{diagramError}</p>}
           </>}
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
               let diagrams: DiagramConfig[] = []
               if (type !== 'external' && type !== 'federated' && type !== 'jira-table') {
-                try { diagrams = JSON.parse(diagramsJson) } catch { toast('Invalid diagrams JSON', 'error'); return }
+                try { diagrams = parseDiagrams(diagramsJson) } catch (e) {
+                  const message = e instanceof Error ? e.message : 'Invalid diagrams JSON'
+                  setDiagramError(message)
+                  toast(message, 'error')
+                  return
+                }
               }
               let config: unknown
               if (type === 'external') {
@@ -275,7 +330,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
                   chat_url: chatUrl || undefined,
                   ai_analytics_url: aiAnalyticsUrl || undefined,
                   default_source: defaultSource || undefined,
-                  connection_id: connectionId || undefined,
+                  connection_id: full.connection_id || undefined,
                   jira_project: jiraProject || undefined,
                   icon: icon || undefined,
                   category: category || undefined,

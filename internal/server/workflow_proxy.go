@@ -2,9 +2,14 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,9 +18,15 @@ import (
 
 var validWorkflowName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-func workflowProductionProxyHandler(backendURL string, allow func(*http.Request, []byte) error) http.HandlerFunc {
+type workflowAuthorizer func(*http.Request, []byte) (context.Context, error)
+
+func workflowProductionProxyHandler(backendURL string, allow workflowAuthorizer, identitySigningKey ...string) http.HandlerFunc {
 	baseURL := strings.TrimRight(backendURL, "/")
 	client := &http.Client{Timeout: 30 * time.Second}
+	signingKey := ""
+	if len(identitySigningKey) > 0 {
+		signingKey = identitySigningKey[0]
+	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
@@ -33,7 +44,8 @@ func workflowProductionProxyHandler(backendURL string, allow func(*http.Request,
 			writeMetricError(w, err)
 			return
 		}
-		if err := allow(r, body); err != nil {
+		ctx, err := allow(r, body)
+		if err != nil {
 			writeMetricError(w, err)
 			return
 		}
@@ -43,7 +55,7 @@ func workflowProductionProxyHandler(backendURL string, allow func(*http.Request,
 			upstream += "?" + r.URL.RawQuery
 		}
 
-		proxyReq, err := http.NewRequestWithContext(r.Context(), r.Method, upstream, bytes.NewReader(body)) // #nosec G704 -- upstream is a fixed base URL + validated name
+		proxyReq, err := http.NewRequestWithContext(ctx, r.Method, upstream, bytes.NewReader(body)) // #nosec G704 -- upstream is a fixed base URL + validated name
 		if err != nil {
 			logger := logging.FromContext(r.Context())
 			logger.Error("workflow proxy: failed to create request", "err", err)
@@ -64,8 +76,13 @@ func workflowProductionProxyHandler(backendURL string, allow func(*http.Request,
 		if auth := r.Header.Get("Authorization"); auth != "" {
 			proxyReq.Header.Set("Authorization", auth)
 		}
-		if ident, ok := identityFromContext(r.Context()); ok && ident.Email != "" {
-			proxyReq.Header.Set("X-Workflow-User-Email", ident.Email)
+		if signingKey != "" {
+			if ident, ok := identityFromContext(ctx); ok && ident.Email != "" {
+				timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+				proxyReq.Header.Set("X-Workflow-User-Email", ident.Email)
+				proxyReq.Header.Set("X-Workflow-User-Timestamp", timestamp)
+				proxyReq.Header.Set("X-Workflow-User-Signature", workflowIdentitySignature(signingKey, ident.Email, timestamp, r.Method, "/workflows/"+name))
+			}
 		}
 
 		resp, err := client.Do(proxyReq) // #nosec G704 -- see above
@@ -90,6 +107,18 @@ func workflowProductionProxyHandler(backendURL string, allow func(*http.Request,
 		logger := logging.FromContext(r.Context())
 		logger.Info("upstream request completed", "status", resp.StatusCode, "request_id", reqID)
 	}
+}
+
+func workflowIdentitySignature(key, email, timestamp, method, path string) string {
+	mac := hmac.New(sha256.New, []byte(key))
+	_, _ = mac.Write([]byte(email))
+	_, _ = mac.Write([]byte{'\n'})
+	_, _ = mac.Write([]byte(timestamp))
+	_, _ = mac.Write([]byte{'\n'})
+	_, _ = mac.Write([]byte(method))
+	_, _ = mac.Write([]byte{'\n'})
+	_, _ = mac.Write([]byte(path))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func readLimited(body io.Reader, limit int) ([]byte, error) {

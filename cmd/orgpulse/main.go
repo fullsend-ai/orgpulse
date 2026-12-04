@@ -133,21 +133,22 @@ func main() {
 	}
 
 	frontendCfg := server.FrontendConfig{
-		AIAnalyticsURL:        os.Getenv("AI_ANALYTICS_URL"),
-		TestMode:              authTestMode,
-		TestEmail:             authTestEmail,
-		TestIsAdmin:           authTestIsAdmin,
-		DevAdminOverride:      devAdminOverride,
-		AdminUsers:            adminUsers,
-		TestGroups:            testGroups,
-		OperatorGroups:        operatorGroups,
-		Membership:            membership,
-		AuthEmailDomains:      authEmailDomains,
-		AllowPrivateEndpoints: allowPrivateEndpoints,
-		WorkflowBaseURL:       workflowBaseURL,
-		PublicAPIURL:          strings.TrimRight(os.Getenv("PUBLIC_API_URL"), "/"),
-		DevLakeSkipTokenTest:  mustBool("DEVLAKE_SKIP_TOKEN_TEST", false),
-		Federation:            federationCfg,
+		AIAnalyticsURL:             os.Getenv("AI_ANALYTICS_URL"),
+		TestMode:                   authTestMode,
+		TestEmail:                  authTestEmail,
+		TestIsAdmin:                authTestIsAdmin,
+		DevAdminOverride:           devAdminOverride,
+		AdminUsers:                 adminUsers,
+		TestGroups:                 testGroups,
+		OperatorGroups:             operatorGroups,
+		Membership:                 membership,
+		AuthEmailDomains:           authEmailDomains,
+		AllowPrivateEndpoints:      allowPrivateEndpoints,
+		WorkflowIdentitySigningKey: os.Getenv("CONFIG_ENCRYPTION_KEY"),
+		WorkflowBaseURL:            workflowBaseURL,
+		PublicAPIURL:               strings.TrimRight(os.Getenv("PUBLIC_API_URL"), "/"),
+		DevLakeSkipTokenTest:       mustBool("DEVLAKE_SKIP_TOKEN_TEST", false),
+		Federation:                 federationCfg,
 	}
 
 	aiAnalyticsURL := frontendCfg.AIAnalyticsURL

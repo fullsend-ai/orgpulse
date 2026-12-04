@@ -10,6 +10,7 @@ This guide is for teams onboarding to OrgPulse dashboards. Teams can onboard to 
   - [Verify Your Dashboard](#verify-your-dashboard)
   - [Adding Dashboards Later](#adding-dashboards-later)
 - [Dashboard Controls](#dashboard-controls)
+- [Personal Jira Tables](#personal-jira-tables)
 - [Metric Reference](#metric-reference)
   - [General Notes](#general-notes)
   - [PR Cycle Time](#pr-cycle-time)
@@ -183,6 +184,54 @@ You can add dashboard types after initial onboarding through **Settings → My T
 - **Reload** — Refreshes the metric data
 
 **Data Freshness** — The "Last data collection (UTC)" timestamp at the top shows how current your data is. Collection runs automatically on a daily schedule.
+
+---
+
+## Personal Jira Tables
+
+**My Jira Work** is a system dashboard that shows tables queried directly from
+Jira using the signed-in viewer's personal Jira API token. It does not use
+DevLake-collected data, team Jira connections, or another viewer's credentials.
+Jira applies the personal token's own permissions to every query.
+
+### Set up your token
+
+1. Open **Settings → Tokens**.
+2. Add a **Jira** personal token with your Jira base URL, username or email,
+   API token, and expiry.
+3. Use **Test Connection** and save the token.
+4. Open **My Jira Work** from the sidebar.
+
+The dashboard shows a setup message instead of Jira data when the personal
+token is missing. If your deployment does not use DevLake, Jira token testing
+still works directly against Jira.
+
+### Use the tables
+
+Each tab runs a different JQL query. Select a tab to load its table. Column
+headers configured as sortable can be selected to change sort order. Jira
+tables display up to 100 issues at a time; a notice appears when the query
+matches additional issues, so refine the JQL query to narrow the result.
+
+The example dashboard includes:
+
+- **Open issues** — active work assigned to you.
+- **Recently updated** — your issues ordered by Jira update time.
+- **Cell type examples** — issue links, workflow knots, and Jira progress bars.
+
+### Configure a Jira table dashboard
+
+Administrators create a dashboard with type `jira-table` and configure its
+tabs in the dashboard's JSON config. A tab has a name, JQL query, ordered
+fields, and optional initial sort. Reusable `variables` are substituted into
+JQL with `{{variable_name}}`, allowing common project, assignee, or status
+settings to be defined once.
+
+Fields can render plain text, an issue link, workflow knots, or a Jira progress
+bar. Text and link fields support the standard table formats: `emphasis`,
+`muted`, `success`, `warning`, and `danger`. See
+[the Jira-table REST API configuration](rest-api.md#jira-table-dashboards) for
+the complete schema and example.
 
 ---
 

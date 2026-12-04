@@ -12,7 +12,7 @@ import (
 	"github.com/fullsend-ai/orgpulse/internal/logging"
 )
 
-func allowWorkflow(*http.Request, []byte) error { return nil }
+func allowWorkflow(r *http.Request, _ []byte) (context.Context, error) { return r.Context(), nil }
 
 // TestWorkflowProductionProxyHandler_RequestIDForwarding tests that the request ID is forwarded to upstream.
 func TestWorkflowProductionProxyHandler_RequestIDForwarding(t *testing.T) {
@@ -32,7 +32,7 @@ func TestWorkflowProductionProxyHandler_RequestIDForwarding(t *testing.T) {
 
 	// Use mux to properly set up path values
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL, allowWorkflow))
+	mux.HandleFunc("GET /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL, allowWorkflow, "shared-secret"))
 
 	// Create a request that will match the pattern
 	req := httptest.NewRequest("GET", "/workflows/production/test-workflow", nil)
@@ -128,6 +128,63 @@ func TestWorkflowProductionProxyHandler_NoAuthorizationForwarding(t *testing.T) 
 	forwardedAuth := capturedHeaders.Get("Authorization")
 	if forwardedAuth != "" {
 		t.Errorf("expected no Authorization header, got %q", forwardedAuth)
+	}
+}
+
+func TestWorkflowProductionProxyHandler_ForwardsAuthenticatedUser(t *testing.T) {
+	var capturedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	ctx := withIdentity(context.Background(), Identity{Email: "person@example.com"})
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL, allowWorkflow, "shared-secret"))
+	body := []byte(`{"team":"t1"}`)
+	req := httptest.NewRequest("POST", "/workflows/production/test-workflow?scope=mine", bytes.NewReader(body)).WithContext(ctx)
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+
+	if got := capturedHeaders.Get("X-Workflow-User-Email"); got != "person@example.com" {
+		t.Fatalf("X-Workflow-User-Email = %q", got)
+	}
+	timestamp := capturedHeaders.Get("X-Workflow-User-Timestamp")
+	if got := capturedHeaders.Get("X-Workflow-User-Signature"); got != workflowIdentitySignature("shared-secret", "person@example.com", timestamp, http.MethodPost, "/workflows/test-workflow", "scope=mine", body) {
+		t.Fatalf("X-Workflow-User-Signature = %q", got)
+	}
+}
+
+func TestWorkflowIdentitySignatureBindsQueryAndBody(t *testing.T) {
+	signature := workflowIdentitySignature("shared-secret", "person@example.com", "123", http.MethodPost, "/workflows/wf", "scope=mine", []byte(`{"team":"t1"}`))
+	if signature == workflowIdentitySignature("shared-secret", "person@example.com", "123", http.MethodPost, "/workflows/wf", "scope=other", []byte(`{"team":"t1"}`)) {
+		t.Fatal("query string did not change signature")
+	}
+	if signature == workflowIdentitySignature("shared-secret", "person@example.com", "123", http.MethodPost, "/workflows/wf", "scope=mine", []byte(`{"team":"t2"}`)) {
+		t.Fatal("body did not change signature")
+	}
+}
+
+func TestWorkflowProductionProxyHandler_SignsLogicalPathWithBackendPrefix(t *testing.T) {
+	var capturedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/executor-prefix/workflows/test-workflow" {
+			t.Fatalf("upstream path = %q", r.URL.Path)
+		}
+		capturedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	ctx := withIdentity(context.Background(), Identity{Email: "person@example.com"})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /workflows/production/{name}", workflowProductionProxyHandler(upstream.URL+"/executor-prefix", allowWorkflow, "shared-secret"))
+	req := httptest.NewRequest(http.MethodGet, "/workflows/production/test-workflow", nil).WithContext(ctx)
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+
+	timestamp := capturedHeaders.Get("X-Workflow-User-Timestamp")
+	if got := capturedHeaders.Get("X-Workflow-User-Signature"); got != workflowIdentitySignature("shared-secret", "person@example.com", timestamp, http.MethodGet, "/workflows/test-workflow", "", nil) {
+		t.Fatalf("X-Workflow-User-Signature = %q", got)
 	}
 }
 

@@ -81,7 +81,24 @@ assertions include `jira.search(jql)`. It executes the JQL using the currently
 authenticated user's first personal Jira token. The token is never exposed to
 the script. The method returns an array of Jira issue objects (up to 100), or
 an object with an `error` string when no personal Jira token is configured or
-Jira rejects the request.
+Jira rejects the request. Production workflow requests forward a short-lived signed
+authenticated-user identity to the internal executor, so the same accessor is available
+through `/workflows/production/{name}`. The proxy sends:
+
+| Header | Value |
+|---|---|
+| `X-Workflow-User-Email` | Authenticated caller email |
+| `X-Workflow-User-Timestamp` | Unix seconds |
+| `X-Workflow-User-Signature` | Lowercase hex HMAC-SHA256 |
+
+The HMAC input joins these values with newline characters: email, timestamp, HTTP
+method, logical executor path (`/workflows/{name}` rather than the client-facing
+production path, and regardless of any `WORKFLOW_EXEC_URL` path prefix), exact raw
+query string, and lowercase hex SHA-256 of the request body. The
+executor accepts timestamps for at most five minutes and must reject missing or invalid
+assertions. Both services use `WORKFLOW_IDENTITY_SIGNING_KEY`, falling back to
+`CONFIG_ENCRYPTION_KEY` for compatibility. Deploy the executor with the matching key
+before enabling the proxy's dedicated key.
 
 ```javascript
 var issues = jira.search('assignee = currentUser() AND statusCategory != Done');

@@ -25,20 +25,21 @@ import (
 )
 
 type FrontendConfig struct {
-	AIAnalyticsURL       string          `json:"ai_analytics_url"`
-	TestMode             bool            `json:"test_mode"`
-	TestEmail            string          `json:"test_email"`
-	TestIsAdmin          bool            `json:"test_is_admin,omitempty"`
-	DevAdminOverride     bool            `json:"-"`
-	DevLakeEnabled       bool            `json:"devlake_enabled"`
-	DevLakeSkipTokenTest bool            `json:"devlake_skip_token_test,omitempty"`
-	WorkflowBaseURL      string          `json:"workflow_base_url"`
-	PublicAPIURL         string          `json:"public_api_url,omitempty"`
-	AdminUsers           []string        `json:"-"`
-	TestGroups           []string        `json:"-"`
-	OperatorGroups       []string        `json:"-"`
-	AuthEmailDomains     []string        `json:"-"`
-	Membership           authz.Directory `json:"-"`
+	AIAnalyticsURL             string          `json:"ai_analytics_url"`
+	TestMode                   bool            `json:"test_mode"`
+	TestEmail                  string          `json:"test_email"`
+	TestIsAdmin                bool            `json:"test_is_admin,omitempty"`
+	DevAdminOverride           bool            `json:"-"`
+	DevLakeEnabled             bool            `json:"devlake_enabled"`
+	DevLakeSkipTokenTest       bool            `json:"devlake_skip_token_test,omitempty"`
+	WorkflowBaseURL            string          `json:"workflow_base_url"`
+	PublicAPIURL               string          `json:"public_api_url,omitempty"`
+	AdminUsers                 []string        `json:"-"`
+	TestGroups                 []string        `json:"-"`
+	OperatorGroups             []string        `json:"-"`
+	AuthEmailDomains           []string        `json:"-"`
+	Membership                 authz.Directory `json:"-"`
+	WorkflowIdentitySigningKey string          `json:"-"`
 	// AllowPrivateEndpoints lets user-supplied endpoints resolve to private
 	// addresses (allowed unless DEVLAKE_BLOCK_PRIVATE_ENDPOINTS is set).
 	AllowPrivateEndpoints bool             `json:"-"`
@@ -122,16 +123,17 @@ func New(port int, enablePprof bool, staticFS fs.FS, store database.Store, mysql
 	}
 
 	if workflowExecURL != "" {
-		proxy := workflowProductionProxyHandler(workflowExecURL, func(r *http.Request, body []byte) error {
+		proxy := workflowProductionProxyHandler(workflowExecURL, func(r *http.Request, body []byte) (context.Context, error) {
 			if r.Method == http.MethodOptions {
-				return nil
+				return r.Context(), nil
 			}
 			ident, err := authenticateRequest(r, mysqlStore, authCfg)
 			if err != nil {
-				return err
+				return r.Context(), err
 			}
-			return authorizeMetricRaw(r.Context(), az, ident, body, r.URL.Query(), r.PathValue("name"))
-		})
+			ctx := withIdentity(r.Context(), ident)
+			return ctx, authorizeMetricRaw(ctx, az, ident, body, r.URL.Query(), r.PathValue("name"))
+		}, frontendCfg.WorkflowIdentitySigningKey)
 		mux.HandleFunc("GET /workflows/production/{name}", proxy)
 		mux.HandleFunc("POST /workflows/production/{name}", proxy)
 	}

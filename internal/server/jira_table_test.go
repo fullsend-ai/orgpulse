@@ -92,3 +92,37 @@ func TestJiraTableDashboardQueriesPersonalToken(t *testing.T) {
 		t.Fatalf("key cell = %#v", result.Rows[0]["Key"])
 	}
 }
+
+func TestJiraTableResponseRendersSpecialCells(t *testing.T) {
+	tab := jiraTableTab{
+		ID: "examples",
+		Fields: []jiraTableField{
+			{
+				Field:    "fields.status.name",
+				Label:    "Workflow",
+				CellType: "knots",
+				Knots: []jiraTableKnot{
+					{Value: "To Do", Label: "To Do"},
+					{Value: "In Progress", Label: "In Progress"},
+					{Value: "Done", Label: "Done"},
+				},
+			},
+			{Field: "fields.progress", Label: "Progress", CellType: "progress"},
+		},
+	}
+	response := jiraTableResponse(tab, "https://jira.example.test", []map[string]any{{
+		"fields": map[string]any{
+			"status":   map[string]any{"name": "In Progress"},
+			"progress": map[string]any{"progress": float64(3), "total": float64(5)},
+		},
+	}})
+	rows := response["rows"].([]map[string]any)
+	workflow := rows[0]["Workflow"].(map[string]any)["knots"].([]map[string]string)
+	if workflow[0]["state"] != "complete" || workflow[1]["state"] != "current" || workflow[2]["state"] != "upcoming" {
+		t.Fatalf("workflow knots = %#v", workflow)
+	}
+	progress := rows[0]["Progress"].(map[string]any)["progress"].(map[string]any)
+	if progress["value"] != float64(3) || progress["max"] != float64(5) {
+		t.Fatalf("progress = %#v", progress)
+	}
+}

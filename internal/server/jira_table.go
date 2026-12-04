@@ -45,11 +45,17 @@ type jiraTableTab struct {
 }
 
 type jiraTableField struct {
-	Field    string `json:"field"`
-	Label    string `json:"label"`
-	CellType string `json:"cell_type,omitempty"`
-	Format   string `json:"format,omitempty"`
-	Sortable bool   `json:"sortable,omitempty"`
+	Field    string          `json:"field"`
+	Label    string          `json:"label"`
+	CellType string          `json:"cell_type,omitempty"`
+	Format   string          `json:"format,omitempty"`
+	Sortable bool            `json:"sortable,omitempty"`
+	Knots    []jiraTableKnot `json:"knots,omitempty"`
+}
+
+type jiraTableKnot struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 type jiraTableSort struct {
@@ -104,8 +110,18 @@ func validateJiraTableDashboardConfig(raw json.RawMessage) string {
 			}
 			seenLabels[field.Label] = true
 			fieldsByName[field.Field] = field
-			if field.CellType != "" && field.CellType != "text" && field.CellType != "link" {
+			if field.CellType != "" && field.CellType != "text" && field.CellType != "link" && field.CellType != "knots" && field.CellType != "progress" {
 				return fmt.Sprintf("jira-table tab %q field %q has unsupported cell_type", tab.ID, field.Label)
+			}
+			if field.CellType == "knots" && len(field.Knots) == 0 {
+				return fmt.Sprintf("jira-table tab %q field %q requires knots", tab.ID, field.Label)
+			}
+			seenKnotValues := map[string]bool{}
+			for _, knot := range field.Knots {
+				if strings.TrimSpace(knot.Value) == "" || strings.TrimSpace(knot.Label) == "" || seenKnotValues[knot.Value] {
+					return fmt.Sprintf("jira-table tab %q field %q has invalid knots", tab.ID, field.Label)
+				}
+				seenKnotValues[knot.Value] = true
 			}
 			if field.Format != "" && !isJiraTableFormat(field.Format) {
 				return fmt.Sprintf("jira-table tab %q field %q has unsupported format", tab.ID, field.Label)
@@ -269,11 +285,22 @@ func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any
 	for _, issue := range issues {
 		row := make(map[string]any, len(tab.Fields))
 		for _, field := range tab.Fields {
-			text := jiraTableString(jiraTableValue(issue, field.Field))
+			value := jiraTableValue(issue, field.Field)
+			text := jiraTableString(value)
 			if field.CellType == "link" {
 				key := jiraTableString(issue["key"])
 				if key != "" {
 					row[field.Label] = map[string]any{"display": text, "href": baseURL + "/browse/" + key}
+					continue
+				}
+			}
+			if field.CellType == "knots" {
+				row[field.Label] = jiraTableKnots(value, field.Knots)
+				continue
+			}
+			if field.CellType == "progress" {
+				if progress := jiraTableProgress(value, field.Label); progress != nil {
+					row[field.Label] = progress
 					continue
 				}
 			}
@@ -290,6 +317,51 @@ func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any
 		"columns": columns,
 		"rows":    rows,
 	}
+}
+
+func jiraTableKnots(value any, configured []jiraTableKnot) map[string]any {
+	current := -1
+	status := jiraTableString(value)
+	for i, knot := range configured {
+		if strings.EqualFold(knot.Value, status) {
+			current = i
+			break
+		}
+	}
+	knots := make([]map[string]string, len(configured))
+	for i, knot := range configured {
+		state := "upcoming"
+		if i < current || (i == current && i == len(configured)-1) {
+			state = "complete"
+		} else if i == current {
+			state = "current"
+		}
+		knots[i] = map[string]string{"state": state, "tooltip": knot.Label}
+	}
+	return map[string]any{"knots": knots}
+}
+
+func jiraTableProgress(value any, label string) map[string]any {
+	fields, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	current, currentOK := jiraTableNumber(fields["progress"])
+	total, totalOK := jiraTableNumber(fields["total"])
+	if !currentOK || !totalOK || total <= 0 {
+		return nil
+	}
+	return map[string]any{"progress": map[string]any{
+		"value":  current,
+		"max":    total,
+		"label":  label,
+		"detail": fmt.Sprintf("%g / %g", current, total),
+	}}
+}
+
+func jiraTableNumber(value any) (float64, bool) {
+	number, ok := value.(float64)
+	return number, ok
 }
 
 func jiraTableValue(issue map[string]any, field string) any {

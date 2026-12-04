@@ -533,7 +533,9 @@ permissions remain user-scoped. It has no diagrams.
 `config.variables` stores reusable string values. JQL references them as
 `{{variable_name}}`. Each tab requires an ID, name, JQL, and ordered fields.
 Fields use `key` or `fields.<jira-field>[.<property>]`; `cell_type` can be
-`text` or `link`, and `format` accepts the shared table formats `emphasis`,
+`text`, `link`, `knots`, or `progress`. A `knots` field includes ordered
+`knots` with Jira status `value` and display `label`; a `progress` field reads
+Jira's `fields.progress.progress` and `fields.progress.total`. `format` accepts the shared table formats `emphasis`,
 `muted`, `success`, `warning`, and `danger`. Set `sortable: true` on fields
 that users may sort and optionally set the tab's initial `sort` with the field
 path and `asc` or `desc` direction.

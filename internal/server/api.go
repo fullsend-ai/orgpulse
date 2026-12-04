@@ -3175,7 +3175,7 @@ func devlakeTestConnectionHandler(svc *devlake.Service, outbound outboundConfig)
 				writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": "DevLake is not configured; only Jira personal token tests are available"})
 				return
 			}
-			if err := testPersonalJiraConnection(r, entry, outbound); err != nil {
+			if err := testPersonalJiraConnection(r.Context(), entry, outbound); err != nil {
 				slog.Warn("test personal Jira connection failed", "endpoint", entry.Endpoint, "err", err)
 				writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": err.Error()})
 				return
@@ -3197,11 +3197,11 @@ func devlakeTestConnectionHandler(svc *devlake.Service, outbound outboundConfig)
 	}
 }
 
-func testPersonalJiraConnection(r *http.Request, entry devlake.ConnectionEntry, outbound outboundConfig) error {
+func testPersonalJiraConnection(ctx context.Context, entry devlake.ConnectionEntry, outbound outboundConfig) error {
 	if err := netguard.ValidateURL(entry.Endpoint, outbound.AllowPrivate); err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, jiraBaseURL(entry.Endpoint)+"/rest/api/2/myself", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, jiraBaseURL(entry.Endpoint)+"/rest/api/2/myself", nil)
 	if err != nil {
 		return err
 	}

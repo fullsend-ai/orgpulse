@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,7 +193,7 @@ func jiraTableDataHandler(store database.ConfigStore, outbound outboundConfig) h
 			writeError(w, http.StatusBadRequest, "invalid personal Jira endpoint")
 			return
 		}
-		issues, truncated, err := queryJiraTable(r, extHTTPClient(outbound), conn, replaceJiraTableVariables(tab.JQL, config.Variables), tab.Fields)
+		issues, truncated, err := queryJiraTable(r.Context(), extHTTPClient(outbound), conn, replaceJiraTableVariables(tab.JQL, config.Variables), tab.Fields)
 		if err != nil {
 			slog.Warn("jira-table: query failed", "dashboard_id", dashboardID, "tab", tab.ID, "error", err)
 			writeError(w, http.StatusBadGateway, "Jira query failed")
@@ -218,7 +219,7 @@ func replaceJiraTableVariables(jql string, variables map[string]string) string {
 	})
 }
 
-func queryJiraTable(r *http.Request, client *http.Client, conn sourceConn, jql string, fields []jiraTableField) ([]map[string]any, bool, error) {
+func queryJiraTable(ctx context.Context, client *http.Client, conn sourceConn, jql string, fields []jiraTableField) ([]map[string]any, bool, error) {
 	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
@@ -231,7 +232,7 @@ func queryJiraTable(r *http.Request, client *http.Client, conn sourceConn, jql s
 	if err != nil {
 		return nil, false, fmt.Errorf("encode Jira request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, jiraBaseURL(conn.endpoint)+"/rest/api/3/search/jql", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, jiraBaseURL(conn.endpoint)+"/rest/api/3/search/jql", bytes.NewReader(body))
 	if err != nil {
 		return nil, false, fmt.Errorf("build Jira request: %w", err)
 	}

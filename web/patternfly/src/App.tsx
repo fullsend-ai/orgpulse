@@ -200,7 +200,10 @@ export function App() {
     const isSystemDashboard = (dashboardID: string) => systemDashboards.some(dashboard => dashboard.dashboard_id === dashboardID)
     if (scopes.length === 0) {
       setDashboards([])
-      if (pendingDashboard.current && isSystemDashboard(pendingDashboard.current)) setActiveDashboard(pendingDashboard.current)
+      if (pendingDashboard.current && isSystemDashboard(pendingDashboard.current)) {
+        setActiveDashboard(pendingDashboard.current)
+        pendingDashboard.current = ''
+      }
       else if (isSystemDashboard(activeDashboard)) setActiveDashboard(activeDashboard)
       else if (pendingDashboard.current === SYSTEM_FULLSEND_DASHBOARD_ID || activeDashboard === SYSTEM_FULLSEND_DASHBOARD_ID) setActiveDashboard(SYSTEM_FULLSEND_DASHBOARD_ID)
       else setActiveDashboard('')

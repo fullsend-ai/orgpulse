@@ -79,6 +79,25 @@ export function JiraTableDashboard({ dashboard }: { dashboard: Dashboard }) {
   const sort = selectedTab
     ? { ...selectedTab.sort, columns: selectedTab.sortableColumns }
     : undefined
+  const selectedTabIndex = Math.max(0, tabs.findIndex(tab => tab.id === activeTab))
+  const panelID = `jira-table-panel-${dashboard.auto_id}`
+  const tabID = (tab: JiraTableTab) => `jira-table-tab-${dashboard.auto_id}-${tab.id}`
+  const selectTab = (index: number) => {
+    const tab = tabs[index]
+    if (!tab) return
+    setActiveTab(tab.id)
+    document.getElementById(tabID(tab))?.focus()
+  }
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = index
+    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = tabs.length - 1
+    else return
+    event.preventDefault()
+    selectTab(next)
+  }
 
   return (
     <section className="jira-table-dashboard" aria-label={dashboard.title}>
@@ -86,21 +105,25 @@ export function JiraTableDashboard({ dashboard }: { dashboard: Dashboard }) {
         {tabs.map(tab => (
           <button
             key={tab.id}
+            id={tabID(tab)}
             type="button"
             role="tab"
             aria-selected={activeTab === tab.id}
+            aria-controls={panelID}
+            tabIndex={activeTab === tab.id ? 0 : -1}
             className={`jira-table-dashboard__tab${activeTab === tab.id ? ' active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
+            onKeyDown={event => onTabKeyDown(event, tabs.indexOf(tab))}
           >
             {tab.name}
           </button>
         ))}
       </div>
-      <div className="jira-table-dashboard__content" role="tabpanel">
-        {loading ? <div className="settings-loader"><div className="diagram-card__spinner" /></div>
-          : error ? <div className="dashboard-empty">{error} <button type="button" className="adm-btn adm-btn--primary" onClick={() => setRefresh(value => value + 1)}>Retry</button></div>
+      <div id={panelID} className="jira-table-dashboard__content" role="tabpanel" aria-labelledby={tabID(tabs[selectedTabIndex]!)} aria-busy={loading}>
+        {loading ? <div className="settings-loader" role="status"><div className="diagram-card__spinner" aria-hidden="true" />Loading Jira issues…</div>
+          : error ? <div className="dashboard-empty" role="alert">{error} Check your Jira token and query, then <button type="button" className="adm-btn adm-btn--primary" onClick={() => setRefresh(value => value + 1)}>Retry</button>.</div>
             : data ? <>
-              {data.truncated && <div className="jira-table-dashboard__notice">Showing the first 100 Jira issues. Refine this tab&apos;s JQL query to see fewer results.</div>}
+              {data.truncated && <div className="jira-table-dashboard__notice" role="status">Showing the first 100 Jira issues. Refine this tab&apos;s JQL query to see fewer results.</div>}
               <DataTable data={data} sort={sort} />
             </>
               : null}

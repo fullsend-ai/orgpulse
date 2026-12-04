@@ -103,26 +103,27 @@ function cellProgress(raw: unknown): { value: number; max: number; label: string
   }
 }
 
-function cellSortValue(raw: unknown): string {
+function cellSortValue(raw: unknown): number | string {
   const progress = cellProgress(raw)
-  if (progress) return String(progress.value)
+  if (progress) return progress.value
+  if (typeof raw === 'number') return raw
   const knots = knotStates(raw)
   if (knots) {
     const current = knots.findIndex(knot => knot.state === 'current')
-    return String(current >= 0 ? current : knots.filter(knot => knot.state === 'complete').length)
+    return current >= 0 ? current : knots.filter(knot => knot.state === 'complete').length
   }
   return cellLines(raw).map(line => line.text).join(' ')
 }
 
 function PhaseKnots({ knots }: { knots: Knot[] }) {
   return (
-    <span className="diagram-table-knots" aria-label={`Phase progress: ${knots.map(knot => knot.tooltip).join(', ')}`}>
+    <span className="diagram-table-knots" role="img" aria-label={`Phase progress: ${knots.map(knot => knot.tooltip).join(', ')}`}>
       {knots.map((knot, index) => (
         <Fragment key={index}>
           {index > 0 && (
-            <span className={`diagram-table-knots__line diagram-table-knots__line--${knot.state === 'upcoming' ? 'upcoming' : knots[index - 1]!.state === 'complete' ? 'complete' : 'current'}`} />
+            <span aria-hidden="true" className={`diagram-table-knots__line diagram-table-knots__line--${knot.state === 'upcoming' ? 'upcoming' : knots[index - 1]!.state === 'complete' ? 'complete' : 'current'}`} />
           )}
-          <span className={`diagram-table-knots__dot diagram-table-knots__dot--${knot.state}`} title={knot.tooltip} aria-label={knot.tooltip} />
+          <span aria-hidden="true" className={`diagram-table-knots__dot diagram-table-knots__dot--${knot.state}`} title={knot.tooltip} />
         </Fragment>
       ))}
     </span>
@@ -132,7 +133,7 @@ function PhaseKnots({ knots }: { knots: Knot[] }) {
 function CellProgress({ progress }: { progress: { value: number; max: number; label: string; detail: string } }) {
   const percent = Math.round((progress.value / progress.max) * 100)
   return (
-    <span className="diagram-table-progress" aria-label={`${progress.label}: ${progress.detail || `${percent}%`}`}>
+    <span className="diagram-table-progress" role="progressbar" aria-label={`${progress.label}: ${progress.detail || `${percent}%`}`} aria-valuemin={0} aria-valuemax={progress.max} aria-valuenow={progress.value}>
       {progress.label && <span className="diagram-table-progress__label">{progress.label}</span>}
       {progress.detail && <span className="diagram-table-progress__detail">{progress.detail}</span>}
       <span className="diagram-table-progress__track"><span className="diagram-table-progress__fill" style={{ width: `${percent}%` }} /></span>
@@ -159,7 +160,9 @@ export function DataTable({ data, onDeepLink, sort }: { data: TableData; onDeepL
       ? [...rows].sort((left, right) => {
         const leftValue = cellSortValue(left[sortColumn] ?? '')
         const rightValue = cellSortValue(right[sortColumn] ?? '')
-        const comparison = leftValue.localeCompare(rightValue, undefined, { numeric: true, sensitivity: 'base' })
+        const comparison = typeof leftValue === 'number' && typeof rightValue === 'number'
+          ? leftValue - rightValue
+          : String(leftValue).localeCompare(String(rightValue), undefined, { numeric: true, sensitivity: 'base' })
         return sortDirection === 'asc' ? comparison : -comparison
       })
       : rows

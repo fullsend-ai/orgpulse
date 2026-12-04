@@ -569,6 +569,10 @@ Each viewer must configure a Jira personal token in **Settings → Tokens**.
 Each tab displays up to 100 issues; the dashboard warns when Jira reports more
 matching results, so the JQL can be refined.
 
+When DevLake is not configured, `POST /api/v1/devlake/test-connection` still
+tests Jira credentials directly for personal-token setup. Other plugin tests
+return `success: false` until DevLake is configured.
+
 #### Dashboard dividers
 
 Use a diagram with `type: "divider"` to separate groups of metrics. Dividers span

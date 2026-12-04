@@ -125,4 +125,8 @@ func TestJiraTableResponseRendersSpecialCells(t *testing.T) {
 	if progress["value"] != float64(3) || progress["max"] != float64(5) {
 		t.Fatalf("progress = %#v", progress)
 	}
+	emptyProgress := jiraTableProgress(map[string]any{"progress": float64(0), "total": float64(0)}, "Progress")["progress"].(map[string]any)
+	if emptyProgress["detail"] != "No progress recorded" {
+		t.Fatalf("empty progress = %#v", emptyProgress)
+	}
 }

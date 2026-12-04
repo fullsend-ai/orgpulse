@@ -301,8 +301,10 @@ func jiraTableResponse(tab jiraTableTab, baseURL string, issues []map[string]any
 			if field.CellType == "progress" {
 				if progress := jiraTableProgress(value, field.Label); progress != nil {
 					row[field.Label] = progress
-					continue
+				} else {
+					row[field.Label] = "—"
 				}
+				continue
 			}
 			if field.Format != "" {
 				row[field.Label] = map[string]any{"lines": []map[string]string{{"text": text, "format": field.Format}}}
@@ -348,14 +350,23 @@ func jiraTableProgress(value any, label string) map[string]any {
 	}
 	current, currentOK := jiraTableNumber(fields["progress"])
 	total, totalOK := jiraTableNumber(fields["total"])
-	if !currentOK || !totalOK || total <= 0 {
+	if !currentOK || !totalOK {
 		return nil
+	}
+	detail := fmt.Sprintf("%g / %g", current, total)
+	if total <= 0 {
+		return map[string]any{"progress": map[string]any{
+			"value":  0,
+			"max":    1,
+			"label":  label,
+			"detail": "No progress recorded",
+		}}
 	}
 	return map[string]any{"progress": map[string]any{
 		"value":  current,
 		"max":    total,
 		"label":  label,
-		"detail": fmt.Sprintf("%g / %g", current, total),
+		"detail": detail,
 	}}
 }
 

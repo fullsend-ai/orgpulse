@@ -56,6 +56,12 @@ export const DASHBOARD_TYPE_PARAMS: Record<string, DashboardTypeParamSpec> = {
     omitRepos: true,
     omitTimeRange: true,
   },
+  'jira-table': {
+    configKeys: [],
+    build: () => ({}),
+    omitRepos: true,
+    omitTimeRange: true,
+  },
   'org-dashboard': {
     configKeys: [],
     build: () => ({}),

@@ -1,10 +1,16 @@
-import { Fragment, useMemo } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { isDeepLink } from './deepLink'
 
 interface TableData {
   columns?: string[]
   rows?: Record<string, unknown>[]
   fullRepoNames?: boolean
+}
+
+interface TableSort {
+  column: string
+  direction: 'asc' | 'desc'
+  columns: string[]
 }
 
 type CellFormat = 'emphasis' | 'muted' | 'success' | 'warning' | 'danger'
@@ -123,17 +129,31 @@ function CellProgress({ progress }: { progress: { value: number; max: number; la
   )
 }
 
-export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: (href: string) => void }) {
+export function DataTable({ data, onDeepLink, sort }: { data: TableData; onDeepLink?: (href: string) => void; sort?: TableSort }) {
   const columns = data.columns || []
   const rows = data.rows || []
+  const [sortColumn, setSortColumn] = useState(sort?.column || '')
+  const [sortDirection, setSortDirection] = useState<TableSort['direction']>(sort?.direction || 'asc')
+  useEffect(() => {
+    setSortColumn(sort?.column || '')
+    setSortDirection(sort?.direction || 'asc')
+  }, [sort?.column, sort?.direction])
   const visibleColumns = useMemo(
     () => columns.filter((col) => !col.startsWith('_')),
     [columns],
   )
 
   const groupedRows = useMemo(() => {
+    const sortedRows = sortColumn && sort?.columns.includes(sortColumn)
+      ? [...rows].sort((left, right) => {
+        const leftValue = cellLines(left[sortColumn] ?? '').map(line => line.text).join(' ')
+        const rightValue = cellLines(right[sortColumn] ?? '').map(line => line.text).join(' ')
+        const comparison = leftValue.localeCompare(rightValue, undefined, { numeric: true, sensitivity: 'base' })
+        return sortDirection === 'asc' ? comparison : -comparison
+      })
+      : rows
     const groups: Array<{ title: string | null; rows: Record<string, unknown>[] }> = []
-    for (const row of rows) {
+    for (const row of sortedRows) {
       const groupValue = row._group
       const title = typeof groupValue === 'string' && groupValue.trim() ? groupValue : null
       const currentGroup = groups[groups.length - 1]
@@ -141,7 +161,17 @@ export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: 
       groups[groups.length - 1]!.rows.push(row)
     }
     return groups
-  }, [rows])
+  }, [rows, sort?.columns, sortColumn, sortDirection])
+
+  const toggleSort = (column: string) => {
+    if (!sort?.columns.includes(column)) return
+    if (sortColumn === column) {
+      setSortDirection(direction => direction === 'asc' ? 'desc' : 'asc')
+    } else {
+      setSortColumn(column)
+      setSortDirection('asc')
+    }
+  }
 
   if (visibleColumns.length === 0 || rows.length === 0) {
     return (
@@ -156,14 +186,15 @@ export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: 
       <table className="diagram-table">
         <thead>
           <tr>
-            {visibleColumns.map((col) => (
-              <th
-                key={col}
-                data-col={col}
-              >
-                {col}
-              </th>
-            ))}
+            {visibleColumns.map((col) => {
+              const sortable = sort?.columns.includes(col)
+              const activeSort = sortColumn === col
+              return (
+                <th key={col} data-col={col} aria-sort={activeSort ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  {sortable ? <button type="button" className="diagram-table-sort" onClick={() => toggleSort(col)}>{col}{activeSort ? ` ${sortDirection === 'asc' ? '▲' : '▼'}` : ''}</button> : col}
+                </th>
+              )
+            })}
           </tr>
         </thead>
         <tbody>
@@ -213,7 +244,17 @@ export function DataTable({ data, onDeepLink }: { data: TableData; onDeepLink?: 
 
                       const href = cellLink(raw)
                       if (href) {
-                        return <td key={col} className="diagram-table-cell"><a href={href} target="_blank" rel="noopener noreferrer">{val}</a></td>
+                        return (
+                          <td key={col} className="diagram-table-cell">
+                            <a href={href} target="_blank" rel="noopener noreferrer">
+                              {lines.map((line, lineIdx) => (
+                                <span key={lineIdx} className={`diagram-table-cell__line${line.format ? ` diagram-table-cell__line--${line.format}` : ''}`}>
+                                  {line.text}
+                                </span>
+                              ))}
+                            </a>
+                          </td>
+                        )
                       }
 
                       if (

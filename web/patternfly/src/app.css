@@ -650,6 +650,45 @@
   min-height: 0;
 }
 
+.jira-table-dashboard {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--pf-t--global--spacer--md);
+  min-height: 0;
+}
+
+.jira-table-dashboard__tabs {
+  display: flex;
+  gap: var(--pf-t--global--spacer--sm);
+  border-bottom: 1px solid var(--pf-t--global--border--color--default);
+}
+
+.jira-table-dashboard__tab {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--pf-t--global--text--color--subtle);
+  cursor: pointer;
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+  padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+}
+
+.jira-table-dashboard__tab.active {
+  border-bottom-color: var(--pf-t--global--color--brand--default);
+  color: var(--pf-t--global--text--color--regular);
+}
+
+.jira-table-dashboard__content {
+  flex: 1;
+  min-height: 0;
+}
+
+.jira-table-dashboard__content .diagram-table-wrapper {
+  height: 100%;
+  overflow-y: auto;
+}
+
 .content-filter-bar {
   display: flex;
   align-items: center;
@@ -1901,6 +1940,15 @@
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+.diagram-table-sort {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
 }
 
 .diagram-table td { padding: 12px 15px; border-bottom: 1px solid #e0e0e0; }

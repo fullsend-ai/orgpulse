@@ -148,6 +148,21 @@ export async function fetchDashboards(ownerType: string, ownerId: string): Promi
   )
 }
 
+export interface JiraTableData {
+  tab: string
+  columns: string[]
+  rows: Record<string, unknown>[]
+}
+
+export async function fetchJiraTableData(dashboardID: number, tabID: string, signal?: AbortSignal): Promise<JiraTableData> {
+  const resp = await fetch(`/api/v1/dashboards/${dashboardID}/jira-tables/${encodeURIComponent(tabID)}`, { signal })
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null) as { error?: unknown } | null
+    throw new Error(typeof body?.error === 'string' ? body.error : `HTTP ${resp.status}`)
+  }
+  return resp.json() as Promise<JiraTableData>
+}
+
 export interface DataFreshness {
   last_collected_at?: string
 }

@@ -6,6 +6,7 @@ import { TopBar, type TimeRange } from './TopBar'
 import DiagramGrid from './charts/DiagramGrid'
 import { ExternalDashboard } from './ExternalDashboard'
 import { FederatedDashboard } from './FederatedDashboard'
+import { JiraTableDashboard } from './JiraTableDashboard'
 import { usesRepoFilter, usesTimeRange } from './charts/diagramRequest'
 import { SYSTEM_FULLSEND_DASHBOARD_ID, dashboardDropdownDefaultValue, dashboardDropdowns, dashboardDropdownValue, isSystemFullsendDashboard } from './systemDashboards'
 import {
@@ -336,6 +337,7 @@ export function App() {
   const isStationUsage = currentDashboard?.type === 'station-usage'
   const isExternalDashboard = currentDashboard?.type === 'external'
   const isFederatedDashboard = currentDashboard?.type === 'federated'
+  const isJiraTableDashboard = currentDashboard?.type === 'jira-table'
   const isOrgDashboard = currentDashboard?.type === 'org-dashboard'
   const isAggregateDashboard = isProductDashboard || isOrgDashboard
   const usesRepos = !isStationUsage && !isIssueDashboard && usesRepoFilter(currentDashboard?.type)
@@ -441,7 +443,7 @@ export function App() {
           onTimeRangeChange={setTimeRange}
           onCustomRangeApply={(from, to) => { setCustomFrom(from); setCustomTo(to) }}
           timeRangeEnabled={!!currentDashboard && usesTimeRange(currentDashboard.type)}
-          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard && !isFederatedDashboard}
+          timeRangeVisible={!isAggregateDashboard && !isExternalDashboard && !isFederatedDashboard && !isJiraTableDashboard}
           scopeEnabled={!isSystemFullsend}
         />
         {!scopeReady ? (
@@ -477,6 +479,8 @@ export function App() {
                   <ExternalDashboard dashboard={currentDashboard} />
                 ) : isFederatedDashboard ? (
                   <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} ready={federationReady} />
+                ) : isJiraTableDashboard ? (
+                  <JiraTableDashboard dashboard={currentDashboard} />
                 ) : isSystemFullsend ? (
                   <div className="content-filter-bar">
                     {configuredDropdowns.map(dropdown => {

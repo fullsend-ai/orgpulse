@@ -128,6 +128,31 @@ func TestValidateFederatedDashboardConfig(t *testing.T) {
 	}
 }
 
+func TestValidateJiraTableDashboardConfig(t *testing.T) {
+	valid := json.RawMessage(`{
+		"variables":{"project":"OPS"},
+		"tabs":[{"id":"open","name":"Open","jql":"project = {{project}}","fields":[
+			{"field":"key","label":"Key","cell_type":"link","format":"emphasis","sortable":true},
+			{"field":"fields.summary","label":"Summary","sortable":true}
+		],"sort":{"field":"fields.summary","direction":"asc"}}]
+	}`)
+	if got := validateDashboardConfig("jira-table", valid); got != "" {
+		t.Errorf("valid jira-table config = %q", got)
+	}
+	if got := validateDashboardConfig("jira-table", nil); got != jiraTableConfigRequired {
+		t.Errorf("missing jira-table config = %q", got)
+	}
+	if got := validateDashboardConfig("jira-table", json.RawMessage(`{"tabs":[{"id":"open","name":"Open","jql":"project = {{missing}}","fields":[{"field":"key","label":"Key"}]}]}`)); got != `jira-table tab "open" references undefined variable "missing"` {
+		t.Errorf("undefined jira-table variable = %q", got)
+	}
+	if got := validateDashboardConfig("jira-table", json.RawMessage(`{"tabs":[{"id":"open","name":"Open","jql":"project = OPS","fields":[{"field":"key","label":"Key"}],"sort":{"field":"key","direction":"asc"}}]}`)); got != `jira-table tab "open" has invalid sort configuration` {
+		t.Errorf("invalid jira-table sort = %q", got)
+	}
+	if got := validateDashboardDiagrams("jira-table", []database.DiagramRow{{Position: 1, Type: "json"}}); got != "jira-table dashboards cannot have diagrams" {
+		t.Errorf("jira-table diagrams = %q", got)
+	}
+}
+
 func TestWorkflowTokenHandlersKeepValuesWriteOnly(t *testing.T) {
 	store := database.NewMemStore()
 	const secret = "workflow-token-value"

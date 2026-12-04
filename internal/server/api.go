@@ -97,6 +97,7 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("GET /api/v1/data-freshness", auth(dataFreshnessHandler(store, devlakeSvc, devlakeDB)))
 	mux.Handle("POST /api/v1/dashboards", auth(dashboardCreateTeamAwareHandler(store)))
 	mux.Handle("GET /api/v1/dashboards/{id}", auth(dashboardGetHandler(store)))
+	mux.Handle("GET /api/v1/dashboards/{id}/jira-tables/{tab}", auth(jiraTableDataHandler(store, opts.outbound)))
 	mux.Handle("PUT /api/v1/dashboards/{id}", auth(dashboardUpdateTeamAwareHandler(store)))
 	mux.Handle("DELETE /api/v1/dashboards/{id}", auth(dashboardDeleteTeamAwareHandler(store)))
 
@@ -539,8 +540,8 @@ func validateDiagramParams(diagrams []database.DiagramRow) string {
 }
 
 func validateDashboardDiagrams(dashboardType string, diagrams []database.DiagramRow) string {
-	if dashboardType == "external" && len(diagrams) > 0 {
-		return "external dashboards cannot have diagrams"
+	if (dashboardType == "external" || dashboardType == "jira-table") && len(diagrams) > 0 {
+		return dashboardType + " dashboards cannot have diagrams"
 	}
 	if dashboardType == "federated" {
 		return federationDashboardDiagrams(diagrams)
@@ -556,6 +557,8 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 			return "external dashboard config.url is required"
 		case "federated":
 			return federationTargetRequired
+		case "jira-table":
+			return jiraTableConfigRequired
 		default:
 			return ""
 		}
@@ -566,6 +569,8 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 	switch dashboardType {
 	case "federated":
 		return federationDashboardConfig(config)
+	case "jira-table":
+		return validateJiraTableDashboardConfig(config)
 	case "external":
 	default:
 		return ""

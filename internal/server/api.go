@@ -521,7 +521,12 @@ func dashboardUpdateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 }
 
 func validateDiagramParams(diagrams []database.DiagramRow) string {
+	positions := map[int]bool{}
 	for _, d := range diagrams {
+		if positions[d.Position] {
+			return fmt.Sprintf("diagram position %d must be unique", d.Position)
+		}
+		positions[d.Position] = true
 		if d.Type == "divider" {
 			if strings.TrimSpace(d.Text) == "" {
 				return fmt.Sprintf("divider at position %d: text is required", d.Position)

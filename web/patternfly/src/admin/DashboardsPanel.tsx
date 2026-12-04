@@ -32,6 +32,26 @@ interface Dashboard {
   diagrams?: DiagramConfig[]
 }
 
+function parseDiagrams(raw: string): DiagramConfig[] {
+  const diagrams: unknown = JSON.parse(raw)
+  if (!Array.isArray(diagrams)) throw new Error('Diagrams must be a JSON array')
+  const positions = new Set<number>()
+  for (const diagram of diagrams) {
+    if (!diagram || typeof diagram !== 'object' || Array.isArray(diagram)) {
+      throw new Error('Each diagram must be a JSON object')
+    }
+    const position = (diagram as { position?: unknown }).position
+    if (!Number.isInteger(position) || (position as number) < 0) {
+      throw new Error('Each diagram requires a non-negative integer position')
+    }
+    if (positions.has(position as number)) {
+      throw new Error(`Duplicate diagram position: ${position}`)
+    }
+    positions.add(position as number)
+  }
+  return diagrams as DiagramConfig[]
+}
+
 export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: boolean }) {
   const { toast, openModal, closeModal, confirm, consumeNavParams } = useAdmin()
   const [items, setItems] = useState<Dashboard[]>([])
@@ -142,7 +162,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               try {
                 let diagrams: DiagramConfig[] = []
                 if (type !== 'external' && type !== 'federated' && type !== 'jira-table') {
-                  try { diagrams = JSON.parse(diagramsJson) } catch { toast('Invalid diagrams JSON', 'error'); return }
+                  try { diagrams = parseDiagrams(diagramsJson) } catch (e) { toast(e instanceof Error ? e.message : 'Invalid diagrams JSON', 'error'); return }
                 }
                 let config: unknown
                 if (type === 'external') {
@@ -271,7 +291,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
             <button className="adm-btn adm-btn--primary" onClick={async () => {
               let diagrams: DiagramConfig[] = []
               if (type !== 'external' && type !== 'federated' && type !== 'jira-table') {
-                try { diagrams = JSON.parse(diagramsJson) } catch { toast('Invalid diagrams JSON', 'error'); return }
+                try { diagrams = parseDiagrams(diagramsJson) } catch (e) { toast(e instanceof Error ? e.message : 'Invalid diagrams JSON', 'error'); return }
               }
               let config: unknown
               if (type === 'external') {

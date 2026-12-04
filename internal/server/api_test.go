@@ -104,6 +104,16 @@ func TestValidateExternalDashboardDiagrams(t *testing.T) {
 	}
 }
 
+func TestValidateDashboardDiagramsRejectsDuplicatePositions(t *testing.T) {
+	diagrams := []database.DiagramRow{
+		{Position: 1, Type: "json"},
+		{Position: 1, Type: "json"},
+	}
+	if got := validateDashboardDiagrams("custom", diagrams); got != "diagram position 1 must be unique" {
+		t.Errorf("validateDashboardDiagrams() = %q", got)
+	}
+}
+
 func TestValidateFederatedDashboardConfig(t *testing.T) {
 	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":"team-tracker::org-dashboard"}`)); got != "" {
 		t.Errorf("valid federation config = %q", got)

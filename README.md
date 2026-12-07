@@ -1,6 +1,6 @@
 # OrgPulse
 
-OrgPulse (shown as "Pulse" in the UI) is built as `orgpulse` and deployed as `devlake-dashboard`: the container image and deployment resources keep that name. The Go module is `github.com/fullsend-ai/orgpulse` and the local build produces `bin/orgpulse`.
+OrgPulse is built as `orgpulse` and deployed as `devlake-dashboard`: the container image and deployment resources keep that name. The Go module is `github.com/fullsend-ai/orgpulse` and the local build produces `bin/orgpulse`.
 
 The dashboard for Red Hat's Leading Metrics Initiative — PR Cycle Time, Issue Cycle Time, AI Commit Scanner, Agent Ready, and Code Coverage, plus an AI chatbot for ad-hoc queries. It's backed by Apache DevLake and serves both the dashboard frontend and its management/REST API from a single Go binary.
 

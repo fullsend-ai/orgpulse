@@ -92,6 +92,8 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("GET /api/v1/config/{type}/{id}", auth(configGetHandler(store)))
 	mux.Handle("PUT /api/v1/config/{type}/{id}", auth(configPutTeamAwareHandler(store)))
 	mux.Handle("DELETE /api/v1/config/{type}/{id}", admin(configDeleteHandler(store)))
+	mux.Handle("GET /api/v1/sidebar-groups", auth(sidebarGroupsGetHandler(store)))
+	mux.Handle("PUT /api/v1/sidebar-groups", admin(sidebarGroupsPutHandler(store)))
 
 	mux.Handle("GET /api/v1/dashboards", auth(dashboardListHandler(store)))
 	mux.Handle("GET /api/v1/data-freshness", auth(dataFreshnessHandler(store, devlakeSvc, devlakeDB)))
@@ -1181,6 +1183,11 @@ func configGetHandler(store database.ConfigStore) http.HandlerFunc {
 // The frontend only checks that a token is present; devlake_* keys are
 // preserved server-side on PUT, so the placeholder is never written back.
 const redactedSecret = "********"
+const sidebarGroupsEntityType = "system"
+const sidebarGroupsEntityID = "sidebar-groups"
+const sidebarGroupsConfigKey = "groups"
+
+var sidebarGroupIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 func isSecretConfigKey(key string) bool {
 	return strings.HasPrefix(key, "devlake_") && strings.HasSuffix(key, "_token")
@@ -1198,6 +1205,54 @@ func redactSecretConfig(config map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+func sidebarGroupsGetHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		config, err := store.GetEntityConfigKV(r.Context(), sidebarGroupsEntityType, sidebarGroupsEntityID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		groups := map[string]string{}
+		if raw := config[sidebarGroupsConfigKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &groups); err != nil {
+				writeError(w, http.StatusInternalServerError, "invalid sidebar groups configuration")
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, groups)
+	}
+}
+
+func sidebarGroupsPutHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		groups, err := decodeBody[map[string]string](r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if len(groups) > 50 {
+			writeError(w, http.StatusBadRequest, "sidebar groups supports at most 50 entries")
+			return
+		}
+		for id, label := range groups {
+			if !sidebarGroupIDPattern.MatchString(id) || strings.TrimSpace(label) == "" {
+				writeError(w, http.StatusBadRequest, "sidebar group IDs must be non-empty identifiers with non-empty labels")
+				return
+			}
+		}
+		raw, err := json.Marshal(groups)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to encode sidebar groups")
+			return
+		}
+		if err := store.SetEntityConfigKey(r.Context(), sidebarGroupsEntityType, sidebarGroupsEntityID, sidebarGroupsConfigKey, string(raw)); err != nil {
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		writeJSON(w, http.StatusOK, groups)
+	}
 }
 
 func configPutHandler(store database.ConfigStore) http.HandlerFunc {

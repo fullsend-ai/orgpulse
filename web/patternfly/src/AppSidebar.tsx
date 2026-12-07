@@ -1,4 +1,4 @@
-import { Fragment, useRef } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import {
   Nav,
   NavItem,
@@ -11,6 +11,8 @@ import {
   ChartBarIcon,
   AngleDoubleLeftIcon,
   AngleDoubleRightIcon,
+  AngleDownIcon,
+  AngleRightIcon,
   UserIcon,
   CogIcon,
   SignOutAltIcon,
@@ -23,7 +25,7 @@ import {
   TableIcon,
 } from '@patternfly/react-icons'
 import type { ComponentType } from 'react'
-import type { Dashboard } from './api'
+import type { Dashboard, SidebarGroups } from './api'
 
 const iconMap: Record<string, ComponentType> = {
   ChartLineIcon,
@@ -49,6 +51,7 @@ interface AppSidebarProps {
   isAdmin?: boolean
   testMode?: boolean
   dashboards: Dashboard[]
+  sidebarGroups: SidebarGroups
   activeDashboard: string
   onDashboardSelect: (id: string) => void
   onSettingsClick: () => void
@@ -60,6 +63,7 @@ export function AppSidebar({
   onToggle,
   username,
   dashboards,
+  sidebarGroups,
   activeDashboard,
   isAdmin,
   testMode,
@@ -70,18 +74,35 @@ export function AppSidebar({
   const isHome = !activeDashboard
   const isStationCosts = (dashboard: Dashboard) => dashboard.owner_type === 'team'
     && dashboard.type === 'station-usage'
-  const teamDashboards = dashboards.filter(dashboard => dashboard.owner_type === 'team' && !isStationCosts(dashboard))
+  const isFederated = (dashboard: Dashboard) => dashboard.type === 'federated'
+  const dashboardGroupID = (dashboard: Dashboard) => {
+    if (!dashboard.config || typeof dashboard.config !== 'object' || Array.isArray(dashboard.config)) return ''
+    const groupID = (dashboard.config as { groupID?: unknown }).groupID
+    return typeof groupID === 'string' ? groupID.trim() : ''
+  }
+  const teamDashboards = dashboards.filter(dashboard => dashboard.owner_type === 'team' && !isStationCosts(dashboard) && !isFederated(dashboard))
   const stationCosts = dashboards.filter(isStationCosts)
+  const federatedDashboards = dashboards.filter(isFederated)
   const aisdlcIndex = teamDashboards.findIndex(dashboard => dashboard.dashboard_id === 'aisdlc')
   const teamNavigation = [...teamDashboards]
   teamNavigation.splice(aisdlcIndex >= 0 ? aisdlcIndex + 1 : teamNavigation.length, 0, ...stationCosts)
   const dashboardSections = [
-    { label: 'Infrastructure', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'system') },
-    { label: 'Organization', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'org') },
-    { label: 'Product', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'product') },
+    { label: 'Infrastructure', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'system' && !isFederated(dashboard)) },
+    { label: 'External Dashboards', dashboards: federatedDashboards },
+    { label: 'Organization', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'org' && !isFederated(dashboard)) },
+    { label: 'Product', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'product' && !isFederated(dashboard)) },
     { label: 'Team Metrics', dashboards: teamNavigation },
   ]
   const visibleDashboards = dashboardSections.flatMap(section => section.dashboards)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups(current => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
   const hasToggled = useRef(false)
   const animate = hasToggled.current
   if (!hasToggled.current) hasToggled.current = true
@@ -178,22 +199,60 @@ export function AppSidebar({
             >
               Home
             </NavItem>
-            {dashboardSections.map(section => section.dashboards.length > 0 && (
-              <Fragment key={section.label}>
-                <li className="sidebar-nav-section">{section.label}</li>
-                {section.dashboards.map(db => (
-                  <NavItem
-                    key={db.auto_id}
-                    itemId={db.dashboard_id}
-                    isActive={activeDashboard === db.dashboard_id}
-                    onClick={() => onDashboardSelect(db.dashboard_id)}
-                    icon={<DashboardIcon name={db.icon} />}
-                  >
-                    {db.title}
-                  </NavItem>
-                ))}
-              </Fragment>
-            ))}
+            {dashboardSections.map(section => {
+              if (section.dashboards.length === 0) return null
+              const groups = new Map<string, Dashboard[]>()
+              const topLevel: Dashboard[] = []
+              for (const dashboard of section.dashboards) {
+                const groupID = dashboardGroupID(dashboard)
+                if (!groupID || !sidebarGroups[groupID]) {
+                  topLevel.push(dashboard)
+                  continue
+                }
+                groups.set(groupID, [...(groups.get(groupID) || []), dashboard])
+              }
+              return (
+                <Fragment key={section.label}>
+                  <li className="sidebar-nav-section">{section.label}</li>
+                  {topLevel.map(db => (
+                    <NavItem
+                      key={db.auto_id}
+                      itemId={db.dashboard_id}
+                      isActive={activeDashboard === db.dashboard_id}
+                      onClick={() => onDashboardSelect(db.dashboard_id)}
+                      icon={<DashboardIcon name={db.icon} />}
+                    >
+                      {db.title}
+                    </NavItem>
+                  ))}
+                  {[...groups.entries()].map(([groupID, groupDashboards]) => {
+                    const groupKey = `${section.label}:${groupID}`
+                    const collapsed = collapsedGroups.has(groupKey)
+                    return (
+                      <Fragment key={groupKey}>
+                        <li className="sidebar-nav-subsection">
+                          <button type="button" aria-expanded={!collapsed} onClick={() => toggleGroup(groupKey)}>
+                            {collapsed ? <AngleRightIcon /> : <AngleDownIcon />}
+                            {sidebarGroups[groupID]}
+                          </button>
+                        </li>
+                        {!collapsed && groupDashboards.map(db => (
+                          <NavItem
+                            key={db.auto_id}
+                            itemId={db.dashboard_id}
+                            isActive={activeDashboard === db.dashboard_id}
+                            onClick={() => onDashboardSelect(db.dashboard_id)}
+                            icon={<DashboardIcon name={db.icon} />}
+                          >
+                            {db.title}
+                          </NavItem>
+                        ))}
+                      </Fragment>
+                    )
+                  })}
+                </Fragment>
+              )
+            })}
           </NavList>
         </Nav>
         {dashboards.length === 0 && (

@@ -19,8 +19,8 @@ func TestMigrations_SequentialAndValid(t *testing.T) {
 		t.Fatalf("collect migrations failed: %v", err)
 	}
 
-	if len(migrationsList) != 28 {
-		t.Fatalf("expected 28 migrations, got %d", len(migrationsList))
+	if len(migrationsList) != 29 {
+		t.Fatalf("expected 29 migrations, got %d", len(migrationsList))
 	}
 
 	for i, m := range migrationsList {

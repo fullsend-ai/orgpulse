@@ -185,6 +185,13 @@ You can add dashboard types after initial onboarding through **Settings → My T
 
 **Data Freshness** — The "Last data collection (UTC)" timestamp at the top shows how current your data is. Collection runs automatically on a daily schedule.
 
+### Sidebar dashboard groups
+
+Administrators can organize related dashboards into collapsible subsections.
+Set a dashboard’s `config.groupID`, then add the same ID and a display label in
+**Admin → Sidebar Groups**. Dashboards without a configured or matching group
+stay at the top level of their normal sidebar section.
+
 ---
 
 ## Personal Jira Tables

@@ -15,6 +15,7 @@ import {
   fetchDashboards,
   fetchOrgs,
   fetchProducts,
+  fetchSidebarGroups,
   fetchTeamSources,
   fetchTeams,
   type AuthGrant,
@@ -23,6 +24,7 @@ import {
   type Org,
   type Product,
   type Repo,
+  type SidebarGroups,
   type Team,
   type WorkitemProject,
 } from './api'
@@ -99,6 +101,7 @@ export function App() {
   const [allTeams, setAllTeams] = useState<Team[]>([])
   const [dashboards, setDashboards] = useState<Dashboard[]>([])
   const [systemDashboards, setSystemDashboards] = useState<Dashboard[]>([])
+  const [sidebarGroups, setSidebarGroups] = useState<SidebarGroups>({})
   const [activeDashboard, setActiveDashboard] = useState('')
   const [stationSelection, setStationSelection] = useState('all')
   const pendingDashboard = useRef(INIT_PARAMS.get('dashboard') || '')
@@ -148,8 +151,8 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     fetchConfig().then(setConfig).catch(() => setConfig(null))
-    Promise.all([fetchOrgs(), fetchProducts(), fetchTeams(), fetchAuthMe().catch(() => null), fetchDashboards('system', 'system')])
-      .then(([o, p, t, me, systems]) => {
+    Promise.all([fetchOrgs(), fetchProducts(), fetchTeams(), fetchAuthMe().catch(() => null), fetchDashboards('system', 'system'), fetchSidebarGroups().catch(() => ({}))])
+      .then(([o, p, t, me, systems, groups]) => {
         if (cancelled) return
         const loadedOrgs = o || []
         const loadedProducts = p || []
@@ -158,6 +161,7 @@ export function App() {
         setAllProducts(loadedProducts)
         setAllTeams(loadedTeams)
         setSystemDashboards(systems || [])
+        setSidebarGroups(groups)
         const urlOrg = INIT_PARAMS.get('org') || ''
         const urlProduct = INIT_PARAMS.get('product') || ''
         const urlTeam = INIT_PARAMS.get('team') || ''
@@ -420,6 +424,7 @@ export function App() {
         isAdmin={config?.is_admin}
         testMode={config?.test_mode}
         dashboards={navigationDashboards}
+        sidebarGroups={sidebarGroups}
         activeDashboard={activeDashboard}
         onDashboardSelect={id => { setActiveDashboard(id); if (settingsOpen) closeSettings() }}
         onSettingsClick={() => settingsOpen ? closeSettings() : setSettingsOpen(true)}

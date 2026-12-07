@@ -114,6 +114,39 @@ func TestValidateDashboardDiagramsRejectsDuplicatePositions(t *testing.T) {
 	}
 }
 
+func TestSidebarGroupsHandlers(t *testing.T) {
+	store := database.NewMemStore()
+	put := sidebarGroupsPutHandler(store)
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/sidebar-groups", strings.NewReader(`{"delivery":"Delivery Dashboards","federation":"Federation"}`))
+	response := httptest.NewRecorder()
+	put.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("put status = %d: %s", response.Code, response.Body.String())
+	}
+
+	get := sidebarGroupsGetHandler(store)
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/sidebar-groups", nil)
+	response = httptest.NewRecorder()
+	get.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("get status = %d: %s", response.Code, response.Body.String())
+	}
+	var groups map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&groups); err != nil {
+		t.Fatal(err)
+	}
+	if groups["delivery"] != "Delivery Dashboards" || groups["federation"] != "Federation" {
+		t.Fatalf("groups = %#v", groups)
+	}
+
+	request = httptest.NewRequest(http.MethodPut, "/api/v1/sidebar-groups", strings.NewReader(`{"bad id":"Invalid"}`))
+	response = httptest.NewRecorder()
+	put.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid group status = %d: %s", response.Code, response.Body.String())
+	}
+}
+
 func TestValidateFederatedDashboardConfig(t *testing.T) {
 	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":"team-tracker::org-dashboard"}`)); got != "" {
 		t.Errorf("valid federation config = %q", got)

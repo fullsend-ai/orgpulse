@@ -64,6 +64,12 @@ export interface Dashboard {
   diagrams?: Diagram[]
 }
 
+export type SidebarGroups = Record<string, string>
+
+export async function fetchSidebarGroups(): Promise<SidebarGroups> {
+  return fetchJson<SidebarGroups>('/api/v1/sidebar-groups')
+}
+
 export interface Repo {
   id: string
   type: string

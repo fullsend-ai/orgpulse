@@ -485,6 +485,32 @@ JSON object; anything else returns `400`. Diagram positions must be unique
 within a dashboard; duplicate positions return `400`. An omitted position
 defaults to `0`, so every diagram after the first must set its own position.
 
+#### Sidebar dashboard groups
+
+Set an optional `config.groupID` string on any dashboard. When it matches a
+configured sidebar group, the dashboard appears beneath that group’s
+collapsible subsection within its normal sidebar section. Unmatched or omitted
+group IDs leave the dashboard at the section’s top level.
+
+```json
+{
+  "config": {
+    "groupID": "federation"
+  }
+}
+```
+
+Admins manage the ID-to-label mapping under **Admin → Sidebar Groups**. The
+REST endpoints are `GET /api/v1/sidebar-groups` for authenticated users and
+`PUT /api/v1/sidebar-groups` for admins:
+
+```json
+{
+  "federation": "Federation demos",
+  "delivery": "Delivery dashboards"
+}
+```
+
 #### External dashboards
 
 An `external` dashboard displays an external HTML dashboard in a full-frame iframe and has no diagrams. Its `config.url` is required and must be an absolute HTTP or HTTPS URL. Supplying diagrams returns `400`.

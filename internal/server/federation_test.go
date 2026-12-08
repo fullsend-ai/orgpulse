@@ -54,6 +54,11 @@ func TestLoadFederationConfigAllowsDashboardManagedTargets(t *testing.T) {
 
 func TestFederatedDashboardSettingsStoreTargetAndBearer(t *testing.T) {
 	store := database.NewMemStore()
+	if err := store.CreateWorkflowToken(t.Context(), database.WorkflowToken{
+		Key: "federated-dashboard-1", Value: "unrelated-workflow-token",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	dashboardID, err := store.CreateDashboard(t.Context(), database.DashboardRow{
 		OwnerType:   "system",
 		OwnerID:     "system",
@@ -75,9 +80,13 @@ func TestFederatedDashboardSettingsStoreTargetAndBearer(t *testing.T) {
 	if strings.Contains(response.Body.String(), "service-secret") {
 		t.Fatal("federated dashboard settings response leaked bearer token")
 	}
-	token, err := store.ResolveWorkflowToken(t.Context(), federationTokenKey(dashboardID))
+	token, err := store.ResolveFederatedDashboardToken(t.Context(), dashboardID)
 	if err != nil || token != "service-secret" {
 		t.Fatalf("stored federation token = %q, %v", token, err)
+	}
+	workflowToken, err := store.ResolveWorkflowToken(t.Context(), "federated-dashboard-1")
+	if err != nil || workflowToken != "unrelated-workflow-token" {
+		t.Fatalf("workflow token = %q, %v", workflowToken, err)
 	}
 	dashboard, err := store.GetDashboardRow(t.Context(), dashboardID)
 	if err != nil {
@@ -92,6 +101,27 @@ func TestFederatedDashboardSettingsStoreTargetAndBearer(t *testing.T) {
 	}
 	if dashboard.Icon != "ChartBarIcon" {
 		t.Fatalf("federated dashboard icon = %q", dashboard.Icon)
+	}
+}
+
+func TestFederatedDashboardSettingsListIncludesPendingDashboard(t *testing.T) {
+	store := database.NewMemStore()
+	if _, err := store.CreateDashboard(t.Context(), database.DashboardRow{
+		OwnerType: "system", OwnerID: "system", DashboardID: "pending", Type: "federated", Title: "Pending",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	federatedDashboardSettingsListHandler(store).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/federated-dashboards", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+	}
+	var dashboards []federatedDashboardSettingsResponse
+	if err := json.NewDecoder(response.Body).Decode(&dashboards); err != nil {
+		t.Fatal(err)
+	}
+	if len(dashboards) != 1 || dashboards[0].DashboardID != "pending" {
+		t.Fatalf("dashboards = %#v", dashboards)
 	}
 }
 
@@ -235,7 +265,9 @@ func TestFederationDemoValidatesDelegation(t *testing.T) {
 		OwnerID:     "system",
 		DashboardID: "delivery",
 	}
-	delegation, err := cfg.signer.sign(Identity{Email: "user@example.test"}, dashboard, cfg.Targets["delivery"], "")
+	target := cfg.Targets["delivery"]
+	target.Audience = "federation-demo"
+	delegation, err := cfg.signer.sign(Identity{Email: "user@example.test"}, dashboard, target, "")
 	if err != nil {
 		t.Fatal(err)
 	}

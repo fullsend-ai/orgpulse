@@ -12,7 +12,8 @@ does not federate individual diagrams or metrics.
 A federated dashboard is a normal OrgPulse dashboard whose target URL, audience,
 optional view, and bearer token are configured by an administrator under
 **Admin → Federated Dashboards**. The bearer token is stored server-side in the
-workflow-token store and is never returned to the browser or API client.
+dashboard-owned credential store and is never returned to the browser or API
+client.
 Deployment administrators configure only the federation gateway URL, UI origin,
 signing key, and private-network policy.
 
@@ -136,6 +137,7 @@ federated dashboard requires them.
 
 Set `FEDERATION_DEMO_ENABLED=true` to expose `/federation-demo` on the UI host.
 It validates a delegated JWT and displays safe claim metadata without exposing
-the JWT or service credential. Configure a target with
+the JWT or service credential. Configure a target with audience
+`federation-demo` and
 `upstream_url: "http://127.0.0.1:9090/federation-demo"` so the gateway reaches
 the application directly inside its pod rather than through oauth-proxy.

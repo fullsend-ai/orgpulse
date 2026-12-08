@@ -855,6 +855,11 @@ func (s *MySQLStore) UpdateDashboard(ctx context.Context, id int64, input Dashbo
 	if err := insertDashboardChildren(ctx, tx, id, input); err != nil {
 		return err
 	}
+	if input.Type != "federated" {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM federated_dashboard_credentials WHERE dashboard_id=?", id); err != nil {
+			return err
+		}
+	}
 	if owned {
 		return tx.Commit()
 	}
@@ -1316,6 +1321,7 @@ func (s *MySQLStore) ClearConfig(ctx context.Context) error {
 		"json_schemas",
 		"workflows",
 		"workflow_tokens",
+		"federated_dashboard_credentials",
 		"entity_config",
 		"org_products",
 		"product_teams",

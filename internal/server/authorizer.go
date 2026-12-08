@@ -23,7 +23,7 @@ func newAuthorizer(store database.ConfigStore, cfg AuthConfig, dir authz.Directo
 	return &Authorizer{store: store, cfg: cfg, dir: dir}
 }
 
-func (a *Authorizer) allowsSystemFullsendWorkflow(ctx context.Context, workflowName string) (bool, error) {
+func (a *Authorizer) allowsSystemFullsendWorkflow(ctx context.Context, grant authz.Grant, workflowName string) (bool, error) {
 	if workflowName == "" {
 		return false, nil
 	}
@@ -34,6 +34,9 @@ func (a *Authorizer) allowsSystemFullsendWorkflow(ctx context.Context, workflowN
 	for _, dashboard := range dashboards {
 		if dashboard.DashboardID != "system-fullsend" {
 			continue
+		}
+		if !canReadDashboard(grant, &dashboard) {
+			return false, nil
 		}
 		for _, diagram := range dashboard.Diagrams {
 			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/"+workflowName) {

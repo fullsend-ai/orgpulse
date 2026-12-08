@@ -58,8 +58,17 @@ function authGroupsFromConfig(config: unknown): string {
   return Array.isArray(groups) && groups.every(group => typeof group === 'string') ? groups.join(', ') : ''
 }
 
+function configWithoutAuthGroups(config: unknown): unknown {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return config
+  const { auth_groups: _, ...rest } = config as Record<string, unknown>
+  return Object.keys(rest).length > 0 ? rest : undefined
+}
+
 function withAuthGroups(config: unknown, authGroups: string): unknown {
   const groups = authGroups.split(',').map(group => group.trim()).filter(Boolean)
+  if (config && typeof config === 'object' && !Array.isArray(config) && Object.prototype.hasOwnProperty.call(config, 'auth_groups')) {
+    throw new Error('Use the Authorized Groups field instead of config.auth_groups')
+  }
   if (groups.length === 0) {
     if (!config || typeof config !== 'object' || Array.isArray(config)) return config
     const { auth_groups: _, ...rest } = config as Record<string, unknown>
@@ -237,7 +246,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let jiraProject = full.jira_project || ''
     let icon = full.icon || ''
     let category = full.category || ''
-    let configJson = full.config === undefined ? '' : JSON.stringify(full.config, null, 2)
+    let configJson = full.config === undefined ? '' : JSON.stringify(systemOnly ? configWithoutAuthGroups(full.config) : full.config, null, 2)
     let externalURL = full.type === 'external' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
       ? String((full.config as { url?: unknown }).url || '')
       : ''
@@ -327,7 +336,12 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               } else {
                 try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
               }
-              if (systemOnly && type !== 'federated') config = withAuthGroups(config, authGroups)
+              try {
+                if (systemOnly && type !== 'federated') config = withAuthGroups(config, authGroups)
+              } catch (error) {
+                toast(error instanceof Error ? error.message : 'Invalid authorized groups', 'error')
+                return
+              }
               try {
                 await adminApi('PUT', `/api/v1/dashboards/${d.auto_id}`, {
                   dashboard_id: dashboardId, type, title,

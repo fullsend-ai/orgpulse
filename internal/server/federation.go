@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -304,8 +306,8 @@ func federationDemoHandler(cfg FederationConfig) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "valid federation delegation required")
 			return
 		}
-		if len(cfg.Targets) > 0 && !federationAudienceKnown(cfg, claims.Audience) {
-			writeError(w, http.StatusForbidden, "unknown federation audience")
+		if claims.Audience != "federation-demo" || !slices.Contains(claims.Scope, "dashboard:view") {
+			writeError(w, http.StatusForbidden, "invalid federation delegation")
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -324,15 +326,6 @@ func federationDemoHandler(cfg FederationConfig) http.HandlerFunc {
 	}
 }
 
-func federationAudienceKnown(cfg FederationConfig, audience string) bool {
-	for _, target := range cfg.Targets {
-		if target.Audience == audience {
-			return true
-		}
-	}
-	return false
-}
-
 type federatedDashboardConfig struct {
 	TargetID    string   `json:"target_id,omitempty"`
 	UpstreamURL string   `json:"upstream_url,omitempty"`
@@ -344,10 +337,6 @@ type federatedDashboardConfig struct {
 
 const federationTargetRequired = "federated dashboard config.target_id is required"
 const federationViewInvalid = "federated dashboard config.view must be a non-empty string when set"
-
-func federationTokenKey(dashboardID int64) string {
-	return "federated-dashboard-" + strconv.FormatInt(dashboardID, 10)
-}
 
 func federationTargetForDashboard(cfg FederationConfig, dashboard *database.DashboardRow, config federatedDashboardConfig) (FederationTarget, error) {
 	if upstreamURL := strings.TrimRight(strings.TrimSpace(config.UpstreamURL), "/"); upstreamURL != "" {
@@ -362,7 +351,6 @@ func federationTargetForDashboard(cfg FederationConfig, dashboard *database.Dash
 			ID:          "dashboard-" + strconv.FormatInt(dashboard.AutoID, 10),
 			UpstreamURL: upstreamURL,
 			Audience:    audience,
-			TokenKey:    federationTokenKey(dashboard.AutoID),
 		}, nil
 	}
 	target, ok := cfg.Targets[config.TargetID]
@@ -373,6 +361,9 @@ func federationTargetForDashboard(cfg FederationConfig, dashboard *database.Dash
 }
 
 func canReadDashboard(grant authz.Grant, dashboard *database.DashboardRow) bool {
+	if grant.Bypass || grant.Operator {
+		return true
+	}
 	if !canReadOwner(grant, dashboard.OwnerType, dashboard.OwnerID) {
 		return false
 	}
@@ -407,6 +398,33 @@ func dashboardAuthorizationGroups(config json.RawMessage) ([]string, bool) {
 	return normalized, err == nil
 }
 
+func managedFederationSettings(ctx context.Context, store database.ConfigStore, dashboard *database.DashboardRow, config federatedDashboardConfig) (federatedDashboardConfig, string, bool, error) {
+	if strings.TrimSpace(config.UpstreamURL) == "" {
+		return config, "", false, nil
+	}
+	credentials, ok := store.(database.FederatedDashboardCredentialStore)
+	if !ok {
+		return federatedDashboardConfig{}, "", false, errors.New("federated dashboard credential store is unavailable")
+	}
+	rawConfig, token, err := credentials.LoadFederatedDashboardCredential(ctx, dashboard.AutoID)
+	if err != nil {
+		return federatedDashboardConfig{}, "", false, err
+	}
+	if err := json.Unmarshal(rawConfig, &config); err != nil || strings.TrimSpace(config.UpstreamURL) == "" {
+		return federatedDashboardConfig{}, "", false, errors.New("invalid federated dashboard configuration")
+	}
+	dashboard.Config = rawConfig
+	return config, token, true, nil
+}
+
+func legacyFederationToken(ctx context.Context, store database.ConfigStore, target FederationTarget) (string, error) {
+	tokens, ok := store.(database.WorkflowTokenStore)
+	if !ok {
+		return "", errors.New("workflow token store is unavailable")
+	}
+	return tokens.ResolveWorkflowToken(ctx, target.TokenKey)
+}
+
 func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) http.HandlerFunc {
 	client := &http.Client{
 		Timeout:   30 * time.Second,
@@ -415,13 +433,7 @@ func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) ht
 			return http.ErrUseLastResponse
 		},
 	}
-	tokens, tokenStoreOK := store.(database.WorkflowTokenStore)
-
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !tokenStoreOK {
-			writeError(w, http.StatusServiceUnavailable, "federation token store is unavailable")
-			return
-		}
 		dashboardID, err := pathInt64(r, "id")
 		if err != nil || dashboardID < 1 {
 			writeError(w, http.StatusBadRequest, "invalid dashboard id")
@@ -436,14 +448,19 @@ func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) ht
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		if !visible(w, r, func(g authz.Grant) bool {
-			return canReadDashboard(g, dashboard)
-		}) {
-			return
-		}
 		var dashboardCfg federatedDashboardConfig
 		if err := json.Unmarshal(dashboard.Config, &dashboardCfg); err != nil {
 			writeError(w, http.StatusInternalServerError, "invalid federated dashboard configuration")
+			return
+		}
+		dashboardCfg, serviceToken, managed, err := managedFederationSettings(r.Context(), store, dashboard, dashboardCfg)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "federation credential is unavailable")
+			return
+		}
+		if !visible(w, r, func(g authz.Grant) bool {
+			return canReadDashboard(g, dashboard)
+		}) {
 			return
 		}
 		target, err := federationTargetForDashboard(cfg, dashboard, dashboardCfg)
@@ -451,10 +468,12 @@ func federationProxyHandler(store database.ConfigStore, cfg FederationConfig) ht
 			writeError(w, http.StatusBadGateway, "federation target is unavailable")
 			return
 		}
-		serviceToken, err := tokens.ResolveWorkflowToken(r.Context(), target.TokenKey)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "federation credential is unavailable")
-			return
+		if !managed {
+			serviceToken, err = legacyFederationToken(r.Context(), store, target)
+			if err != nil {
+				writeError(w, http.StatusBadGateway, "federation credential is unavailable")
+				return
+			}
 		}
 		identity, _ := identityFromContext(r.Context())
 		frame, err := cfg.signer.verify(r.PathValue("token"))
@@ -723,14 +742,19 @@ func federationFrameTokenHandler(store database.ConfigStore, cfg FederationConfi
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		if !visible(w, r, func(g authz.Grant) bool {
-			return canReadDashboard(g, dashboard)
-		}) {
-			return
-		}
 		var dashboardCfg federatedDashboardConfig
 		if err := json.Unmarshal(dashboard.Config, &dashboardCfg); err != nil {
 			writeError(w, http.StatusInternalServerError, "invalid federated dashboard configuration")
+			return
+		}
+		dashboardCfg, serviceToken, managed, err := managedFederationSettings(r.Context(), store, dashboard, dashboardCfg)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "federation credential is unavailable")
+			return
+		}
+		if !visible(w, r, func(g authz.Grant) bool {
+			return canReadDashboard(g, dashboard)
+		}) {
 			return
 		}
 		target, err := federationTargetForDashboard(cfg, dashboard, dashboardCfg)
@@ -738,12 +762,12 @@ func federationFrameTokenHandler(store database.ConfigStore, cfg FederationConfi
 			writeError(w, http.StatusServiceUnavailable, "federation target is unavailable")
 			return
 		}
-		tokens, ok := store.(database.WorkflowTokenStore)
-		if !ok {
-			writeError(w, http.StatusServiceUnavailable, "federation token store is unavailable")
-			return
-		}
-		if _, err := tokens.ResolveWorkflowToken(r.Context(), target.TokenKey); err != nil {
+		if !managed {
+			if _, err := legacyFederationToken(r.Context(), store, target); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "federation credential is unavailable")
+				return
+			}
+		} else if serviceToken == "" {
 			writeError(w, http.StatusServiceUnavailable, "federation credential is unavailable")
 			return
 		}
@@ -820,16 +844,17 @@ func federatedDashboardSettingsListHandler(store database.ConfigStore) http.Hand
 			writeError(w, http.StatusInternalServerError, "database error")
 			return
 		}
-		tokens, tokenStoreOK := store.(database.WorkflowTokenStore)
+		credentials, credentialsOK := store.(database.FederatedDashboardCredentialStore)
 		response := make([]federatedDashboardSettingsResponse, 0, len(dashboards))
 		for _, dashboard := range dashboards {
 			var config federatedDashboardConfig
-			if err := json.Unmarshal(dashboard.Config, &config); err != nil {
+			configJSON := bytes.TrimSpace(dashboard.Config)
+			if len(configJSON) > 0 && !bytes.Equal(configJSON, []byte("null")) && json.Unmarshal(configJSON, &config) != nil {
 				continue
 			}
 			hasBearerToken := false
-			if tokenStoreOK && strings.TrimSpace(config.UpstreamURL) != "" {
-				_, err := tokens.ResolveWorkflowToken(r.Context(), federationTokenKey(dashboard.AutoID))
+			if credentialsOK && strings.TrimSpace(config.UpstreamURL) != "" {
+				_, err := credentials.ResolveFederatedDashboardToken(r.Context(), dashboard.AutoID)
 				if err != nil && !errors.Is(err, database.ErrNotFound) {
 					writeError(w, http.StatusInternalServerError, "database error")
 					return
@@ -863,15 +888,6 @@ func federatedDashboardSettingsPutHandler(store database.ConfigStore, allowPriva
 			writeError(w, http.StatusBadRequest, "invalid dashboard id")
 			return
 		}
-		dashboard, err := store.GetDashboardRow(r.Context(), dashboardID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "database error")
-			return
-		}
-		if dashboard == nil || dashboard.Type != "federated" {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
 		settings, err := decodeBody[federatedDashboardSettings](r)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -895,7 +911,7 @@ func federatedDashboardSettingsPutHandler(store database.ConfigStore, allowPriva
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		dashboard.Config, err = json.Marshal(federatedDashboardConfig{
+		config, err := json.Marshal(federatedDashboardConfig{
 			UpstreamURL: settings.UpstreamURL,
 			Audience:    settings.Audience,
 			View:        optionalFederationView(settings.View),
@@ -906,14 +922,12 @@ func federatedDashboardSettingsPutHandler(store database.ConfigStore, allowPriva
 			writeError(w, http.StatusInternalServerError, "failed to encode federated dashboard settings")
 			return
 		}
-		dashboard.Icon = settings.Icon
-		tokens, tokenStoreOK := store.(database.WorkflowTokenStore)
-		if !tokenStoreOK {
-			writeError(w, http.StatusServiceUnavailable, "federation token store is unavailable")
+		credentials, credentialsOK := store.(database.FederatedDashboardCredentialStore)
+		if !credentialsOK {
+			writeError(w, http.StatusServiceUnavailable, "federated dashboard credential store is unavailable")
 			return
 		}
-		tokenKey := federationTokenKey(dashboard.AutoID)
-		_, tokenErr := tokens.ResolveWorkflowToken(r.Context(), tokenKey)
+		_, tokenErr := credentials.ResolveFederatedDashboardToken(r.Context(), dashboardID)
 		if tokenErr != nil && !errors.Is(tokenErr, database.ErrNotFound) {
 			writeError(w, http.StatusInternalServerError, "failed to read federation bearer token")
 			return
@@ -922,31 +936,25 @@ func federatedDashboardSettingsPutHandler(store database.ConfigStore, allowPriva
 			writeError(w, http.StatusBadRequest, "bearer_token is required for a new federated dashboard target")
 			return
 		}
+		var token *string
 		if settings.BearerToken != "" {
-			token := database.WorkflowToken{
-				Key:         tokenKey,
-				Description: "Federation bearer token for dashboard " + dashboard.DashboardID,
-				Value:       settings.BearerToken,
-			}
-			err := tokens.UpdateWorkflowToken(r.Context(), tokenKey, token)
-			if errors.Is(err, database.ErrNotFound) {
-				err = tokens.CreateWorkflowToken(r.Context(), token)
-			}
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to save federation bearer token")
-				return
-			}
-		} else if settings.ClearBearerToken {
-			if err := tokens.DeleteWorkflowToken(r.Context(), tokenKey); err != nil && !errors.Is(err, database.ErrNotFound) {
-				writeError(w, http.StatusInternalServerError, "failed to clear federation bearer token")
-				return
-			}
+			token = &settings.BearerToken
 		}
-		if err := store.UpdateDashboard(r.Context(), dashboardID, *dashboard); err != nil {
-			writeError(w, http.StatusInternalServerError, "database error")
+		dashboard, err := credentials.UpdateFederatedDashboardSettings(r.Context(), dashboardID, database.FederatedDashboardSettings{
+			Config:     config,
+			Icon:       settings.Icon,
+			Token:      token,
+			ClearToken: settings.ClearBearerToken,
+		})
+		if errors.Is(err, database.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		_, err = tokens.ResolveWorkflowToken(r.Context(), tokenKey)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save federated dashboard settings")
+			return
+		}
+		_, err = credentials.ResolveFederatedDashboardToken(r.Context(), dashboardID)
 		writeJSON(w, http.StatusOK, federatedDashboardSettingsResponse{
 			AutoID:         dashboard.AutoID,
 			OwnerType:      dashboard.OwnerType,

@@ -420,6 +420,10 @@ func dashboardCreateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusBadRequest, "owner_type, owner_id, dashboard_id, type, and title are required")
 			return
 		}
+		if input.Type == "federated" {
+			input.Config = nil
+			input.Diagrams = nil
+		}
 		if msg := validateDashboardDiagrams(input.Type, input.Diagrams); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
@@ -507,6 +511,18 @@ func dashboardUpdateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if existing.Type == "federated" {
+			if input.Type != "federated" {
+				writeError(w, http.StatusBadRequest, "federated dashboard type cannot be changed")
+				return
+			}
+			input.Config = existing.Config
+		} else if input.Type == "federated" {
+			writeError(w, http.StatusBadRequest, "dashboard type cannot be changed to federated")
+			return
+		}
+		input.OwnerType = existing.OwnerType
+		input.OwnerID = existing.OwnerID
 		if msg := validateDashboardDiagrams(input.Type, input.Diagrams); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return

@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "workflow": {
+    "name": "aisdlcrfejourneyepicjira",
+    "description": "Look up Jira details for recorded Epics linked to in-scope Strategies.",
+    "input_script": "function list(name) { var values = input[name]; if (!Array.isArray(values) || !values.length || values.some(function(v) { return typeof v !== 'string' || !v.trim() || v !== v.trim(); })) throw new Error('Missing or invalid ' + name); return values; }\nvar keys = list('issue_keys'); if (keys.length > 50 || keys.some(function(key) { return !/^[A-Z][A-Z0-9_]*-[0-9]+$/i.test(key); })) throw new Error('Invalid issue keys');\n({strat_jira_projects: list('strat_jira_projects'), issue_keys: keys.map(function(key) { return key.toUpperCase(); })})",
+    "output_script": "var allowed = []; (results.eligible || []).forEach(function(row) { var key = String(row.item_key || '').toUpperCase(); if (input.issue_keys.indexOf(key) >= 0 && allowed.indexOf(key) < 0) allowed.push(key); }); var response = allowed.length ? jira.searchComplete('key in (' + allowed.join(',') + ')') : {issues: [], complete: true}; var issues = Array.isArray(response.issues) ? response.issues.filter(function(issue) { return issue && allowed.indexOf(String(issue.key || '').toUpperCase()) >= 0; }).map(function(issue) { var fields = issue.fields || {}; return {key: issue.key, self: issue.self || null, status: fields.status && fields.status.name || null, title: fields.summary || null}; }) : []; ({type: 'rfe-epic-jira-evidence', data: {issues: issues, complete: response.complete === true, unavailable: !!response.error}})",
+    "test_input": "{\"strat_jira_projects\":[\"PLAN\"],\"issue_keys\":[\"ENG-1\"]}",
+    "queries": [
+      {
+        "stage": 0,
+        "sort_order": 0,
+        "label": "eligible",
+        "sql_text": "SELECT DISTINCT jira.item_key\nFROM _tool_aisdlc_work_items strategy\nJOIN _tool_aisdlc_item_links parent_link ON parent_link.connection_id = strategy.connection_id AND parent_link.work_item_id = strategy.id\nJOIN _tool_aisdlc_observations obs ON obs.connection_id = parent_link.connection_id AND obs.id = parent_link.observation_id\nJOIN _tool_aisdlc_item_links jira_link ON jira_link.connection_id = obs.connection_id AND jira_link.observation_id = obs.id AND jira_link.role = 'output' AND jira_link.relation = 'jira_issue'\nJOIN _tool_aisdlc_work_items jira ON jira.connection_id = jira_link.connection_id AND jira.id = jira_link.work_item_id AND jira.source_system = 'jira' AND jira.source_instance = strategy.source_instance\nWHERE strategy.source_system = 'jira' AND SUBSTRING_INDEX(strategy.item_key, '-', 1) IN (:strat_jira_projects)\n  AND parent_link.role = 'input' AND parent_link.relation = 'source_work_item'\n  AND obs.file_path LIKE '%/epic-tasks/%-E%.md' AND obs.file_path NOT LIKE '%-ai-signals.md'\n  AND jira.item_key IN (:issue_keys)"
+      }
+    ],
+    "tests": []
+  },
+  "stored_procedures": [],
+  "json_schemas": [],
+  "versions": []
+}

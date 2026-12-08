@@ -81,9 +81,19 @@ assertions include `jira.search(jql)`. It executes the JQL using the currently
 authenticated user's first personal Jira token. The token is never exposed to
 the script. The method returns an array of Jira issue objects (up to 100), or
 an object with an `error` string when no personal Jira token is configured or
-Jira rejects the request. Production workflow requests forward a short-lived signed
-authenticated-user identity to the internal executor, so the same accessor is available
-through `/workflows/production/{name}`. The proxy sends:
+Jira rejects the request.
+
+`jira.searchComplete(jql)` requests the key, summary, status, updated time, labels,
+parent and issue type for the first page, using the same personal Jira connection.
+It returns `{issues, complete}` or `{error}`. `complete` is true only when Jira
+confirms that the returned page contains all results; an omitted pagination marker,
+missing issue list, or additional page leaves it false. It does not fetch additional
+pages. Callers must treat incomplete or failed searches as unknown, not as evidence
+that an issue or label is absent.
+
+Production workflow requests forward a short-lived signed authenticated-user identity
+to the internal executor, so the same accessors are available through
+`/workflows/production/{name}`. The proxy sends:
 
 | Header | Value |
 |---|---|

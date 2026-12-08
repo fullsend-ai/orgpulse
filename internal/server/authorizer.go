@@ -70,6 +70,27 @@ func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, wor
 	return false, nil
 }
 
+func (a *Authorizer) allowsRFEJourneyWorkflow(ctx context.Context, teamID, workflowName string) (bool, error) {
+	if workflowName != "aisdlcrfejourney" && workflowName != "aisdlcrfejourneyassessments" && workflowName != "aisdlcrfejourneyjira" && workflowName != "aisdlcrfejourneyepicjira" {
+		return false, nil
+	}
+	dashboards, err := a.store.ListDashboardRows(ctx, "team", teamID)
+	if err != nil {
+		return false, err
+	}
+	for _, dashboard := range dashboards {
+		if dashboard.DashboardID != "rfe-journey" {
+			continue
+		}
+		for _, diagram := range dashboard.Diagrams {
+			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/aisdlcrfejourney") {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (a *Authorizer) Resolve(ctx context.Context, id Identity) (authz.Grant, error) {
 	tree, err := loadTree(ctx, a.store)
 	if err != nil {

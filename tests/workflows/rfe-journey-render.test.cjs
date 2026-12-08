@@ -1,0 +1,46 @@
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { createRequire } = require('node:module')
+const path = require('node:path')
+
+const root = path.resolve(__dirname, '../..')
+const frontendRequire = createRequire(path.join(root, 'web/patternfly/package.json'))
+const esbuild = frontendRequire('esbuild')
+const React = frontendRequire('react')
+const { renderToStaticMarkup } = frontendRequire('react-dom/server')
+
+test('journey displays scoped records and keeps missing stages unknown', () => {
+  const built = esbuild.buildSync({
+    entryPoints: [path.join(root, 'web/patternfly/src/charts/RFEJourney.tsx')],
+    bundle: true, write: false, platform: 'node', format: 'cjs',
+    external: ['react', 'react-dom'], loader: { '.css': 'empty' },
+  })
+  const result = { exports: {} }
+  new Function('module', 'exports', 'require', built.outputFiles[0].text)(result, result.exports, frontendRequire)
+  const data = {
+    rfeProjects: ['REQ'], strategyProjects: ['PLAN'], links: [], epics: [],
+    items: [{ connection_id: 1, source_instance: 'jira.example', work_item_id: 'r', item_key: 'REQ-42', devlake_status: 'In Review' }],
+    assessmentCounts: [{ connection_id: 1, source_instance: 'jira.example', work_item_id: 'r', assessment_count: 1 }],
+    observations: [{ connection_id: 1, source_instance: 'jira.example', work_item_id: 'r', observation_id: 'a', observation_kind: 'assessment', raw_verdict: 'PASS', raw_result: null }],
+  }
+  const html = renderToStaticMarkup(React.createElement(result.exports.default, { data }))
+  assert.match(html, /REQ-42/)
+  assert.match(html, /RFEs <small>1<\/small>/)
+  assert.match(html, /RFE: 1 assessment recorded/)
+  assert.match(html, /aria-label="About Now" aria-expanded="false"/)
+  assert.doesNotMatch(html, /Latest verdict|Jira status|Last activity|<th>Runs<\/th>/)
+  assert.match(html, /Sign-off: Not checked: no linked Strategy/)
+  assert.doesNotMatch(html, /snapshot/i)
+
+  const linkedData = {
+    ...data,
+    items: [...data.items, { connection_id: 1, source_instance: 'jira.example', work_item_id: 's', item_key: 'PLAN-7' }],
+    links: [{ connection_id: 1, source_instance: 'jira.example', rfe_id: 'r', strategy_id: 's', observation_id: 'link' }],
+    epics: [{ connection_id: 1, source_instance: 'jira.example', strategy_id: 's', generated_epic_id: 'PLAN-7-E001', recorded_jira_key: null, observation_id: 'epic', source_id: 'producer', station_id: 'epic', execution_id: 'run' }],
+  }
+  const linkedHtml = renderToStaticMarkup(React.createElement(result.exports.default, { data: linkedData }))
+  assert.match(linkedHtml, /from REQ-42/)
+  assert.match(linkedHtml, /RFE: Linked to REQ-42/)
+  assert.match(linkedHtml, /Epic: 1 recorded Epic task/)
+  assert.doesNotMatch(linkedHtml, /Latest run succeeded/)
+})

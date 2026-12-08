@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "workflow": {
+    "name": "aisdlcrfejourneyassessments",
+    "description": "Page through recorded assessments for one scoped RFE.",
+    "input_script": "function list(name) { var values = input[name]; if (!Array.isArray(values) || !values.length || values.some(function(v) { return typeof v !== 'string' || !v.trim() || v !== v.trim(); })) throw new Error('Missing or invalid ' + name); return values; }\nfunction value(name, optional) { var v = input[name]; if (optional && (v == null || v === '')) return ''; if (typeof v !== 'string' || !v || v.length > 512) throw new Error('Missing or invalid ' + name); return v; }\nvar connection = value('item_connection_id', false); if (!/^[0-9]+$/.test(connection)) throw new Error('Invalid connection');\n({rfe_jira_projects: list('rfe_jira_projects'), rfe_station_ids: list('rfe_station_ids'), item_connection_id: connection, item_id: value('item_id', false), item_source_instance: value('item_source_instance', false), after_observation: value('after_observation', true)})",
+    "output_script": "var rows = results.assessments || []; var more = rows.length > 50; rows = rows.slice(0, 50); ({type: 'rfe-assessment-page', data: {assessments: rows, next: more ? rows[rows.length - 1].observation_id : null}})",
+    "test_input": "{\"rfe_jira_projects\":[\"EXAMPLE\"],\"rfe_station_ids\":[\"rfe\"],\"item_connection_id\":\"1\",\"item_id\":\"example\",\"item_source_instance\":\"jira.example\"}",
+    "queries": [
+      {
+        "stage": 0,
+        "sort_order": 0,
+        "label": "assessments",
+        "sql_text": "SELECT obs.id AS observation_id, obs.observation_kind, obs.raw_verdict, obs.raw_result, obs.collected_at, (SELECT CASE WHEN COUNT(DISTINCT ev.uri) = 1 THEN MIN(ev.uri) ELSE NULL END FROM _tool_aisdlc_evidence ev WHERE ev.connection_id = obs.connection_id AND ev.observation_id = obs.id AND ev.uri IS NOT NULL AND ev.uri <> '') AS report_url\nFROM _tool_aisdlc_work_items wi\nJOIN _tool_aisdlc_observations obs ON obs.connection_id = wi.connection_id AND obs.work_item_id = wi.id\nWHERE wi.connection_id = :item_connection_id AND wi.id = :item_id AND wi.source_instance = :item_source_instance\n  AND wi.source_system = 'jira' AND SUBSTRING_INDEX(wi.item_key, '-', 1) IN (:rfe_jira_projects)\n  AND obs.station_id IN (:rfe_station_ids) AND obs.observation_kind = 'assessment'\n  AND (:after_observation = '' OR obs.id > :after_observation)\nORDER BY obs.id\nLIMIT 51"
+      }
+    ],
+    "tests": []
+  },
+  "stored_procedures": [],
+  "json_schemas": [],
+  "versions": []
+}

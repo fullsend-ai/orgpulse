@@ -94,38 +94,54 @@ func (e *WorkflowExecutor) jiraAPI(vm *goja.Runtime, ctx context.Context) map[st
 			}
 			return vm.ToValue(issues)
 		},
+		"searchComplete": func(call goja.FunctionCall) goja.Value {
+			issues, complete, err := e.jiraSearchPage(ctx, strings.TrimSpace(call.Argument(0).String()), true)
+			if err != nil {
+				return vm.ToValue(map[string]any{"error": err.Error()})
+			}
+			return vm.ToValue(map[string]any{"issues": issues, "complete": complete})
+		},
 	}
 }
 
 func (e *WorkflowExecutor) jiraSearch(ctx context.Context, jql string) ([]map[string]any, error) {
+	issues, _, err := e.jiraSearchPage(ctx, jql, false)
+	return issues, err
+}
+
+func (e *WorkflowExecutor) jiraSearchPage(ctx context.Context, jql string, journeyFields bool) ([]map[string]any, bool, error) {
 	if jql == "" {
-		return nil, fmt.Errorf("JQL query is required")
+		return nil, false, fmt.Errorf("JQL query is required")
 	}
 	ident, ok := identityFromContext(ctx)
 	if !ok || strings.TrimSpace(ident.Email) == "" {
-		return nil, fmt.Errorf("Jira queries require an authenticated user")
+		return nil, false, fmt.Errorf("jira queries require an authenticated user")
 	}
 	if e.configStore == nil {
-		return nil, fmt.Errorf("personal token storage is unavailable")
+		return nil, false, fmt.Errorf("personal token storage is unavailable")
 	}
 	conn, err := personalConnection(ctx, e.configStore, ident.Email, "jira")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := netguard.ValidateURL(conn.endpoint, e.allowPrivatePullJSON); err != nil {
-		return nil, fmt.Errorf("invalid personal Jira endpoint: %w", err)
+		return nil, false, fmt.Errorf("invalid personal Jira endpoint: %w", err)
 	}
 
-	body, err := json.Marshal(map[string]any{
+	query := map[string]any{
 		"jql":        jql,
 		"maxResults": 100,
-	})
+	}
+	if journeyFields {
+		query["fields"] = []string{"key", "summary", "status", "updated", "labels", "parent", "issuetype"}
+	}
+	body, err := json.Marshal(query)
 	if err != nil {
-		return nil, fmt.Errorf("encode JQL query: %w", err)
+		return nil, false, fmt.Errorf("encode JQL query: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, jiraBaseURL(conn.endpoint)+"/rest/api/3/search/jql", bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("build Jira request: %w", err)
+		return nil, false, fmt.Errorf("build Jira request: %w", err)
 	}
 	req.SetBasicAuth(conn.username, conn.token)
 	req.Header.Set("Accept", "application/json")
@@ -137,29 +153,34 @@ func (e *WorkflowExecutor) jiraSearch(ctx context.Context, jql string) ([]map[st
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("query Jira: %w", err)
+		return nil, false, fmt.Errorf("query Jira: %w", err)
 	}
 	defer resp.Body.Close()
 	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, pullJSONMaxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read Jira response: %w", err)
+		return nil, false, fmt.Errorf("read Jira response: %w", err)
 	}
 	if len(responseBody) > pullJSONMaxBytes {
-		return nil, fmt.Errorf("Jira response exceeds %d bytes", pullJSONMaxBytes)
+		return nil, false, fmt.Errorf("jira response exceeds %d bytes", pullJSONMaxBytes)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("Jira search returned %d: %s", resp.StatusCode, strings.TrimSpace(string(responseBody)))
+		return nil, false, fmt.Errorf("jira search returned %d: %s", resp.StatusCode, strings.TrimSpace(string(responseBody)))
 	}
 	var result struct {
-		Issues []map[string]any `json:"issues"`
+		Issues        []map[string]any `json:"issues"`
+		NextPageToken string           `json:"nextPageToken"`
+		IsLast        *bool            `json:"isLast"`
+		Total         *int             `json:"total"`
 	}
 	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return nil, fmt.Errorf("decode Jira response: %w", err)
+		return nil, false, fmt.Errorf("decode Jira response: %w", err)
 	}
+	hasIssues := result.Issues != nil
+	complete := hasIssues && result.NextPageToken == "" && ((result.IsLast != nil && *result.IsLast) || (result.IsLast == nil && result.Total != nil && *result.Total == len(result.Issues)))
 	if result.Issues == nil {
 		result.Issues = []map[string]any{}
 	}
-	return result.Issues, nil
+	return result.Issues, complete, nil
 }
 
 func (e *WorkflowExecutor) tokenAPI(vm *goja.Runtime, ctx context.Context) map[string]func(goja.FunctionCall) goja.Value {

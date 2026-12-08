@@ -23,15 +23,19 @@ var (
 )
 
 type metricQuery struct {
-	Owner       stringList  `json:"owner"`
-	Name        stringList  `json:"name"`
-	Projects    projectList `json:"projects"`
-	JiraProject string      `json:"jiraproject"`
-	JiraSnake   string      `json:"jira_project"`
-	Systems     string      `json:"systems"`
-	Org         string      `json:"org"`
-	Station     string      `json:"station"`
-	TeamID      string      `json:"team_id"`
+	Owner            stringList  `json:"owner"`
+	Name             stringList  `json:"name"`
+	Projects         projectList `json:"projects"`
+	JiraProject      string      `json:"jiraproject"`
+	JiraSnake        string      `json:"jira_project"`
+	Systems          string      `json:"systems"`
+	Org              string      `json:"org"`
+	Station          string      `json:"station"`
+	TeamID           string      `json:"team_id"`
+	RFEProjects      stringList  `json:"rfe_jira_projects"`
+	StrategyProjects stringList  `json:"strat_jira_projects"`
+	RFEStations      stringList  `json:"rfe_station_ids"`
+	StrategyStations stringList  `json:"strategy_station_ids"`
 }
 
 type repoRef struct {
@@ -121,7 +125,7 @@ func decodeProject(item json.RawMessage) (projectRef, error) {
 }
 
 var (
-	metricScopeKeys  = []string{"owner", "name", "projects", "jiraproject", "jira_project", "systems", "org", "station", "team_id"}
+	metricScopeKeys  = []string{"owner", "name", "projects", "jiraproject", "jira_project", "systems", "org", "station", "team_id", "rfe_jira_projects", "strat_jira_projects", "rfe_station_ids", "strategy_station_ids"}
 	projectScopeKeys = []string{"id", "projectname", "project_name", "jiraproject", "jira_project"}
 )
 
@@ -436,6 +440,16 @@ func authorizeMetricRaw(ctx context.Context, az *Authorizer, ident Identity, bod
 	if err := checkScopeKeys(body); err != nil {
 		return err
 	}
+	if workflowName == "aisdlcrfejourney" || workflowName == "aisdlcrfejourneyassessments" || workflowName == "aisdlcrfejourneyjira" || workflowName == "aisdlcrfejourneyepicjira" {
+		for key := range values {
+			if nonCanonicalKey(key, metricScopeKeys) {
+				return errMetricBody
+			}
+			if slices.Contains([]string{"rfe_jira_projects", "strat_jira_projects", "rfe_station_ids", "strategy_station_ids"}, strings.ToLower(key)) {
+				return errMetricBody
+			}
+		}
+	}
 	query, err := parseMetricBody(body)
 	if err != nil {
 		return err
@@ -492,6 +506,28 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		return nil
 	}
 	switch workflowName {
+	case "aisdlcrfejourney", "aisdlcrfejourneyassessments", "aisdlcrfejourneyjira", "aisdlcrfejourneyepicjira":
+		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
+			return errMetricDenied
+		}
+		allowed, err := az.allowsRFEJourneyWorkflow(ctx, query.TeamID, workflowName)
+		if err != nil || !allowed {
+			if err != nil {
+				return err
+			}
+			return errMetricDenied
+		}
+		config, err := az.store.GetEntityConfigKV(ctx, "team", query.TeamID)
+		if err != nil {
+			return err
+		}
+		if !matchesConfiguredList(query.RFEProjects, config["rfe_jira_project"]) ||
+			!matchesConfiguredList(query.StrategyProjects, config["strat_jira_project"]) ||
+			!matchesConfiguredList(query.RFEStations, config["rfe_station_id"]) ||
+			!matchesConfiguredList(query.StrategyStations, config["strategy_station_id"]) {
+			return errMetricDenied
+		}
+		return nil
 	case "aisdlcstationcostsoverview", "aisdlcstationcostsbymodel", "aisdlcstationcostsruns", "aisdlcstationcostsovertime":
 		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
 			return errMetricDenied
@@ -531,6 +567,26 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		return errMetricDenied
 	}
 	return nil
+}
+
+func matchesConfiguredList(got []string, configured string) bool {
+	want := map[string]bool{}
+	for _, value := range strings.Split(configured, ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			want[value] = true
+		}
+	}
+	if len(want) == 0 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, value := range got {
+		if value != strings.TrimSpace(value) || !want[value] {
+			return false
+		}
+		seen[value] = true
+	}
+	return len(seen) == len(want)
 }
 
 func (q metricQuery) hasSystemFullsendScope() bool {

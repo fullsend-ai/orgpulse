@@ -147,13 +147,13 @@ function dataUpdatedAt(value: unknown): number | undefined {
 
 type LineControlValue = string | number | boolean
 
-function renderDiagramContent(
+export function renderDiagramContent(
   type: DiagramType,
   data: Record<string, unknown>,
   lineControlValues?: Record<string, LineControlValue>,
   onLineControlChange?: (param: string, value: LineControlValue) => void,
   onDeepLink?: (href: string) => void,
-  journeyRequest?: Record<string, unknown>,
+  requestBody?: Record<string, unknown>,
 ) {
   switch (type) {
     case 'line': return <LineChart data={data} controlValues={lineControlValues} onControlChange={onLineControlChange} />
@@ -168,7 +168,7 @@ function renderDiagramContent(
     case 'stages': return <StagesDiagram data={data} />
     case 'timeline': return <TimelineDiagram data={data} />
     case 'text': return <TextBox data={data as TextBoxData} onDeepLink={onDeepLink} />
-    case 'rfe-journey': return <RFEJourney data={data} requestBody={journeyRequest} />
+    case 'rfe-journey': return <RFEJourney data={data} requestBody={requestBody} />
     case 'info':
       return <div className="diagram-info-message">{(data as { message?: string }).message || ''}</div>
     default:
@@ -372,6 +372,7 @@ function DeepLinkDrawer({
                 lineControlValues,
                 (param, value) => setLineControlValues(values => ({ ...values, [param]: value })),
                 onDeepLink,
+                drawerRequest,
               )}
             </div>
           )}
@@ -725,6 +726,7 @@ export default function DiagramGrid({
                 lineControlValues[expandedId!],
                 expandedDiagram ? (param, value) => handleLineControlChange(expandedId!, expandedDiagram, param, value) : undefined,
                 handleDeepLink,
+                expandedDiagram ? buildDiagramRequest(expandedDiagram, expandedId!) : undefined,
               )}
             </div>
           </div>

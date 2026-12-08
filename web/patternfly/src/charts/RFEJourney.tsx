@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { compareJourneyEvidenceOrder, groupJourneyEpics, hasTestPlanLabel, journeyCurrentStage, journeyEvidenceStage, journeyItems, journeyLabelSummary, journeyMarkerVisual, lifecycleHover, testPlanLabelSummary, type JourneyAssessmentCount, type JourneyEpicRow, type JourneyEvidenceStage, type JourneyItem, type JourneyItemRow, type JourneyLinkRow, type JourneyObservationRow } from './rfeJourneyModel'
+import { tabWrapTarget } from './rfeJourneyFocus'
 import { Portal } from '../Portal'
 import { fetchDiagramData } from '../api'
 import './rfeJourney.css'
@@ -519,10 +520,8 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
     {selected && <Portal><div className="rfe-journey__overlay" onClick={() => setSelected(null)}><aside ref={drawerRef} role="dialog" aria-modal="true" aria-label={`RFE journey: ${selected.key}`} className="rfe-journey__drawer" onClick={event => event.stopPropagation()} onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); setSelected(null); return }
       if (event.key !== 'Tab') return
-      const focusable = drawerRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
-      if (!focusable?.length) return
-      if (event.shiftKey && document.activeElement === focusable[0]) { event.preventDefault(); focusable[focusable.length - 1].focus() }
-      else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) { event.preventDefault(); focusable[0].focus() }
+      const wrapTarget = drawerRef.current && tabWrapTarget(drawerRef.current, document.activeElement, event.shiftKey)
+      if (wrapTarget) { event.preventDefault(); wrapTarget.focus() }
     }}>
       <header><strong>RFE journey: {selected.key}</strong><button ref={closeRef} type="button" aria-label="Close" onClick={() => setSelected(null)}>×</button></header>
       <div className="rfe-journey__notice"><div ref={detailNoticeRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">{detailJiraMessage}</div>{detailJiraFailedAny && <button type="button" aria-disabled={detailJiraBusy} onClick={retryDetailJira}>Retry Jira check</button>}</div>

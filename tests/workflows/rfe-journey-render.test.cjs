@@ -61,3 +61,18 @@ test('Epic task evidence links render without a matching Jira issue', () => {
   const unsafe = renderToStaticMarkup(React.createElement(result.exports.EpicDetails, { rows: [{ ...row, report_url: 'http://gitlab.example/reports/epic-1' }], issues: [], expanded: false }))
   assert.doesNotMatch(unsafe, /Evidence/)
 })
+
+test('empty states distinguish no data from filters and use live regions', () => {
+  const built = esbuild.buildSync({
+    entryPoints: [path.join(root, 'web/patternfly/src/charts/RFEJourney.tsx')],
+    bundle: true, write: false, platform: 'node', format: 'cjs',
+    external: ['react', 'react-dom'], loader: { '.css': 'empty' },
+  })
+  const result = { exports: {} }
+  new Function('module', 'exports', 'require', built.outputFiles[0].text)(result, result.exports, frontendRequire)
+  const data = { rfeProjects: ['REQ'], strategyProjects: ['PLAN'], links: [], epics: [], items: [], assessmentCounts: [], observations: [] }
+  const html = renderToStaticMarkup(React.createElement(result.exports.default, { data }))
+  assert.match(html, /<div role="status" aria-live="polite" aria-atomic="true" class="rfe-journey__empty">No tickets recorded yet\.<\/div>/)
+  assert.match(html, /<span role="status" aria-live="polite" aria-atomic="true">0 of 0 matching tickets loaded<\/span>/)
+  assert.doesNotMatch(html, /No matching tickets/)
+})

@@ -80,6 +80,106 @@ function SettingsForm({ dashboard, onDone, onCancel }: { dashboard: FederatedDas
   )
 }
 
+function CreateFederatedDashboardForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const { toast } = useAdmin()
+  const [ownerType, setOwnerType] = useState('system')
+  const [ownerID, setOwnerID] = useState('system')
+  const [dashboardID, setDashboardID] = useState('')
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [upstreamURL, setUpstreamURL] = useState('')
+  const [audience, setAudience] = useState('')
+  const [view, setView] = useState('')
+  const [groupID, setGroupID] = useState('')
+  const [authGroups, setAuthGroups] = useState('')
+  const [icon, setIcon] = useState('')
+  const [bearerToken, setBearerToken] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const create = async () => {
+    if (!ownerID.trim() || !dashboardID.trim() || !title.trim() || !upstreamURL.trim() || !audience.trim() || !bearerToken) {
+      toast('Owner, dashboard ID, title, target URL, audience, and bearer token are required', 'error')
+      return
+    }
+    setSaving(true)
+    let dashboardCreated = false
+    try {
+      const dashboard = await adminApi<{ auto_id: number }>('POST', '/api/v1/dashboards', {
+        owner_type: ownerType,
+        owner_id: ownerID.trim(),
+        dashboard_id: dashboardID.trim(),
+        type: 'federated',
+        title: title.trim(),
+        description: description.trim() || undefined,
+        icon: icon.trim() || undefined,
+      })
+      dashboardCreated = true
+      await adminApi('PUT', `/api/v1/federated-dashboards/${dashboard.auto_id}`, {
+        upstream_url: upstreamURL.trim(),
+        audience: audience.trim(),
+        view: view.trim(),
+        groupID: groupID.trim(),
+        auth_groups: authGroups.split(',').map(group => group.trim()).filter(Boolean),
+        icon: icon.trim(),
+        bearer_token: bearerToken,
+      })
+      toast('Federated dashboard created', 'success')
+      onDone()
+    } catch (error) {
+      if (!(error instanceof AuthError)) {
+        const message = error instanceof Error ? error.message : 'Failed to create federated dashboard'
+        toast(dashboardCreated ? `Dashboard created, but target settings failed: ${message}` : message, 'error')
+        if (dashboardCreated) onDone()
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="adm-modal-title">Add Federated Dashboard</h3>
+      <label htmlFor="federation-owner-type">Owner Type</label>
+      <select id="federation-owner-type" value={ownerType} onChange={event => {
+        const nextOwnerType = event.target.value
+        setOwnerType(nextOwnerType)
+        setOwnerID(nextOwnerType === 'system' ? 'system' : '')
+      }}>
+        <option value="system">system</option>
+        <option value="org">org</option>
+        <option value="product">product</option>
+        <option value="team">team</option>
+      </select>
+      <label htmlFor="federation-owner-id">Owner ID</label>
+      <input id="federation-owner-id" className="adm-input" value={ownerID} onChange={event => setOwnerID(event.target.value)} disabled={ownerType === 'system'} />
+      <label htmlFor="federation-dashboard-id">Dashboard ID</label>
+      <input id="federation-dashboard-id" className="adm-input" value={dashboardID} onChange={event => setDashboardID(event.target.value)} autoFocus />
+      <label htmlFor="federation-title">Title</label>
+      <input id="federation-title" className="adm-input" value={title} onChange={event => setTitle(event.target.value)} />
+      <label htmlFor="federation-description">Description (optional)</label>
+      <input id="federation-description" className="adm-input" value={description} onChange={event => setDescription(event.target.value)} />
+      <label htmlFor="federation-create-upstream-url">Target URL</label>
+      <input id="federation-create-upstream-url" className="adm-input" type="url" value={upstreamURL} onChange={event => setUpstreamURL(event.target.value)} placeholder="https://target.example.com" />
+      <label htmlFor="federation-create-audience">Audience</label>
+      <input id="federation-create-audience" className="adm-input" value={audience} onChange={event => setAudience(event.target.value)} />
+      <label htmlFor="federation-create-view">View (optional)</label>
+      <input id="federation-create-view" className="adm-input" value={view} onChange={event => setView(event.target.value)} />
+      <label htmlFor="federation-create-group-id">Sidebar Group ID (optional)</label>
+      <input id="federation-create-group-id" className="adm-input" value={groupID} onChange={event => setGroupID(event.target.value)} />
+      <label htmlFor="federation-create-auth-groups">Authorized groups (optional)</label>
+      <input id="federation-create-auth-groups" className="adm-input" value={authGroups} onChange={event => setAuthGroups(event.target.value)} placeholder="group-a, group-b" />
+      <label htmlFor="federation-create-icon">Icon (optional)</label>
+      <input id="federation-create-icon" className="adm-input" value={icon} onChange={event => setIcon(event.target.value)} placeholder="e.g. ChartLineIcon" />
+      <label htmlFor="federation-create-bearer-token">Bearer token</label>
+      <input id="federation-create-bearer-token" className="adm-input" type="password" value={bearerToken} onChange={event => setBearerToken(event.target.value)} autoComplete="new-password" />
+      <div className="adm-modal-actions">
+        <button className="adm-btn adm-btn--ghost" disabled={saving} onClick={onCancel}>Cancel</button>
+        <button className="adm-btn adm-btn--primary" disabled={saving} onClick={() => void create()}>{saving ? 'Creating…' : 'Create'}</button>
+      </div>
+    </div>
+  )
+}
+
 export default function FederatedDashboardsPanel() {
   const { toast, openModal, closeModal } = useAdmin()
   const [dashboards, setDashboards] = useState<FederatedDashboard[]>([])
@@ -102,11 +202,18 @@ export default function FederatedDashboardsPanel() {
     openModal(<SettingsForm dashboard={dashboard} onDone={() => { closeModal(); void load() }} onCancel={closeModal} />)
   }
 
+  const add = () => {
+    openModal(<CreateFederatedDashboardForm onDone={() => { closeModal(); void load() }} onCancel={closeModal} />)
+  }
+
   if (loading) return <div className="adm-loader"><div className="diagram-card__spinner" /></div>
 
   return (
     <div>
-      <p className="adm-modal-text">Create federated dashboard records under Scoped or System Dashboards, then configure each target here.</p>
+      <div className="adm-toolbar">
+        <p className="adm-modal-text">Configure federation targets and access for each dashboard.</p>
+        <button className="adm-btn adm-btn--primary" onClick={add}>+ Add Federated Dashboard</button>
+      </div>
       {dashboards.length === 0 ? <div className="adm-empty">No federated dashboards configured.</div> : (
         <table className="adm-table">
           <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized Groups</th><th>Bearer Token</th><th>Actions</th></tr></thead>

@@ -96,6 +96,19 @@ func TestResolveOperatorSeesAll(t *testing.T) {
 	}
 }
 
+func TestGrantHasAnyGroup(t *testing.T) {
+	g := Resolve(sampleTree(), []string{"Delivery-Team"}, nil)
+	if !g.HasAnyGroup([]string{"other", "delivery-team"}) {
+		t.Fatal("matching group was not granted")
+	}
+	if g.HasAnyGroup([]string{"other"}) {
+		t.Fatal("unmatched group was granted")
+	}
+	if !Resolve(sampleTree(), []string{"ops"}, []string{"ops"}).HasAnyGroup([]string{"other"}) {
+		t.Fatal("operator should access group-restricted dashboards")
+	}
+}
+
 func TestUnionDirectory(t *testing.T) {
 	dir := Union(
 		MapDirectory{"ada": {"a"}},

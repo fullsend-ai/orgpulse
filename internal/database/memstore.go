@@ -427,6 +427,27 @@ func (s *MemStore) ListDashboardRows(_ context.Context, ownerType, ownerID strin
 	return out, nil
 }
 
+func (s *MemStore) ListFederatedDashboardRows(_ context.Context) ([]DashboardRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]DashboardRow, 0)
+	for _, dashboard := range s.dashboards {
+		if dashboard.Type == "federated" {
+			out = append(out, dashboard)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].OwnerType != out[j].OwnerType {
+			return out[i].OwnerType < out[j].OwnerType
+		}
+		if out[i].OwnerID != out[j].OwnerID {
+			return out[i].OwnerID < out[j].OwnerID
+		}
+		return out[i].AutoID < out[j].AutoID
+	})
+	return out, nil
+}
+
 func (s *MemStore) GetDashboardRow(_ context.Context, id int64) (*DashboardRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

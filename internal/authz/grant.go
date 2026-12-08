@@ -28,6 +28,7 @@ type Tree struct {
 type Grant struct {
 	Bypass           bool
 	Operator         bool
+	groups           map[string]struct{}
 	Orgs             map[string]struct{}
 	Products         map[string]struct{}
 	Teams            map[string]struct{}
@@ -52,6 +53,7 @@ type Summary struct {
 
 func newGrant() Grant {
 	return Grant{
+		groups:           map[string]struct{}{},
 		Orgs:             map[string]struct{}{},
 		Products:         map[string]struct{}{},
 		Teams:            map[string]struct{}{},
@@ -75,6 +77,7 @@ func AllowAll(tree Tree) Grant {
 func Resolve(tree Tree, groups, operatorGroups []string) Grant {
 	g := newGrant()
 	have := groupSet(groups)
+	g.groups = have
 	if overlaps(have, groupSet(operatorGroups)) {
 		covered := cover(tree)
 		covered.Operator = true
@@ -225,6 +228,18 @@ func (g Grant) CanOnboard(productID string) bool {
 		return g.Bypass || g.Operator
 	}
 	return g.CanAggregateProduct(productID)
+}
+
+func (g Grant) HasAnyGroup(groups []string) bool {
+	if g.Bypass || g.Operator {
+		return true
+	}
+	for _, group := range groups {
+		if _, ok := g.groups[strings.ToLower(strings.TrimSpace(group))]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (g Grant) allowed(set map[string]struct{}, id string) bool {

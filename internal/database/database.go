@@ -202,6 +202,10 @@ type ConfigStore interface {
 	PingContext(ctx context.Context) error
 }
 
+type FederatedDashboardStore interface {
+	ListFederatedDashboardRows(ctx context.Context) ([]DashboardRow, error)
+}
+
 type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)

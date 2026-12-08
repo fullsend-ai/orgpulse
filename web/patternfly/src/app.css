@@ -3621,6 +3621,8 @@
 .adm-modal textarea { min-height: 80px; resize: vertical; }
 .adm-modal textarea[aria-invalid="true"] { border-color: #c9190b; }
 .adm-form-error { color: #c9190b; font-size: 14px; margin: -8px 0 12px; }
+.adm-checkbox { align-items: center; display: flex; gap: 8px; margin: 8px 0 16px; }
+.adm-checkbox input { width: auto; margin: 0; }
 .adm-modal-actions {
   display: flex;
   gap: 8px;

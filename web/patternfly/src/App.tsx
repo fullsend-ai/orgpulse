@@ -559,7 +559,7 @@ export function App() {
                     />
                   </div>
                 ) : null}
-                {!isJiraTableDashboard && (isSystemFullsend || !needsSourceData || loadedSourceKey === sourceKey) && (isSystemFullsend ? <DiagramGrid
+                {!isJiraTableDashboard && !isExternalDashboard && !isFederatedDashboard && (isSystemFullsend || !needsSourceData || loadedSourceKey === sourceKey) && (isSystemFullsend ? <DiagramGrid
                   key={SYSTEM_FULLSEND_DASHBOARD_ID}
                   dashboard={currentDashboard}
                   repos={[]}

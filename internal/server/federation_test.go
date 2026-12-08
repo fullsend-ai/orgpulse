@@ -13,6 +13,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/fullsend-ai/orgpulse/internal/authz"
 	"github.com/fullsend-ai/orgpulse/internal/database"
 )
 
@@ -31,6 +32,148 @@ func testFederationConfig(t *testing.T, upstreamURL string) FederationConfig {
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+func TestLoadFederationConfigAllowsDashboardManagedTargets(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{1}, ed25519.SeedSize)))
+	config, err := LoadFederationConfig(
+		"https://federation.example.test",
+		"https://dashboard.example.test",
+		key,
+		"",
+		true,
+		false,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.Enabled() || len(config.Targets) != 0 {
+		t.Fatalf("federation config = %#v", config)
+	}
+}
+
+func TestFederatedDashboardSettingsStoreTargetAndBearer(t *testing.T) {
+	store := database.NewMemStore()
+	dashboardID, err := store.CreateDashboard(t.Context(), database.DashboardRow{
+		OwnerType:   "system",
+		OwnerID:     "system",
+		DashboardID: "delivery",
+		Type:        "federated",
+		Title:       "Delivery",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := federatedDashboardSettingsPutHandler(store, true)
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/federated-dashboards/"+strconv.FormatInt(dashboardID, 10), strings.NewReader(`{"upstream_url":"https://remote.example.test/dashboard","audience":"delivery-service","view":"team-tracker::org-dashboard","auth_groups":["delivery-team"],"icon":"ChartBarIcon","bearer_token":"service-secret"}`))
+	request.SetPathValue("id", strconv.FormatInt(dashboardID, 10))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), "service-secret") {
+		t.Fatal("federated dashboard settings response leaked bearer token")
+	}
+	token, err := store.ResolveWorkflowToken(t.Context(), federationTokenKey(dashboardID))
+	if err != nil || token != "service-secret" {
+		t.Fatalf("stored federation token = %q, %v", token, err)
+	}
+	dashboard, err := store.GetDashboardRow(t.Context(), dashboardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config federatedDashboardConfig
+	if err := json.Unmarshal(dashboard.Config, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.UpstreamURL != "https://remote.example.test/dashboard" || config.Audience != "delivery-service" || federationConfiguredView(config) != "team-tracker::org-dashboard" || len(config.AuthGroups) != 1 || config.AuthGroups[0] != "delivery-team" {
+		t.Fatalf("federated dashboard config = %#v", config)
+	}
+	if dashboard.Icon != "ChartBarIcon" {
+		t.Fatalf("federated dashboard icon = %q", dashboard.Icon)
+	}
+}
+
+func TestFederatedDashboardSettingsRequireBearerTokenInitially(t *testing.T) {
+	store := database.NewMemStore()
+	dashboardID, err := store.CreateDashboard(t.Context(), database.DashboardRow{
+		OwnerType:   "system",
+		OwnerID:     "system",
+		DashboardID: "delivery",
+		Type:        "federated",
+		Title:       "Delivery",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := federatedDashboardSettingsPutHandler(store, true)
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/federated-dashboards/"+strconv.FormatInt(dashboardID, 10), strings.NewReader(`{"upstream_url":"https://remote.example.test","audience":"delivery-service"}`))
+	request.SetPathValue("id", strconv.FormatInt(dashboardID, 10))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestFederatedDashboardGroupAccess(t *testing.T) {
+	dashboard := &database.DashboardRow{
+		OwnerType: "system",
+		OwnerID:   "system",
+		Type:      "federated",
+		Config:    []byte(`{"auth_groups":["delivery-team"]}`),
+	}
+	if !canReadDashboard(authz.Resolve(authz.Tree{}, []string{"DELIVERY-TEAM"}, nil), dashboard) {
+		t.Fatal("matching group cannot read federated dashboard")
+	}
+	if canReadDashboard(authz.Resolve(authz.Tree{}, []string{"other-team"}, nil), dashboard) {
+		t.Fatal("unmatched group can read federated dashboard")
+	}
+	dashboard.Config = []byte(`{}`)
+	if !canReadDashboard(authz.Resolve(authz.Tree{}, []string{"other-team"}, nil), dashboard) {
+		t.Fatal("federated dashboard without auth groups should remain visible")
+	}
+}
+
+func TestFederatedDashboardGroupsFilterDashboardList(t *testing.T) {
+	store := database.NewMemStore()
+	for _, dashboard := range []database.DashboardRow{
+		{
+			OwnerType:   "system",
+			OwnerID:     database.SystemDashboardOwnerID,
+			DashboardID: "restricted",
+			Type:        "grafana",
+			Title:       "Restricted",
+			Config:      []byte(`{"auth_groups":["delivery-team"]}`),
+		},
+		{
+			OwnerType:   "system",
+			OwnerID:     database.SystemDashboardOwnerID,
+			DashboardID: "open",
+			Type:        "grafana",
+			Title:       "Open",
+		},
+	} {
+		if _, err := store.CreateDashboard(t.Context(), dashboard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := dashboardListHandler(store)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/dashboards?owner_type=system&owner_id=system", nil)
+	request = request.WithContext(withGrant(request.Context(), authz.Resolve(authz.Tree{}, []string{"other-team"}, nil)))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+	}
+	var dashboards []database.DashboardRow
+	if err := json.NewDecoder(response.Body).Decode(&dashboards); err != nil {
+		t.Fatal(err)
+	}
+	if len(dashboards) != 1 || dashboards[0].DashboardID != "open" {
+		t.Fatalf("visible dashboards = %#v", dashboards)
+	}
 }
 
 func TestFederationHostUsesIsolatedRoutesAndHeaders(t *testing.T) {

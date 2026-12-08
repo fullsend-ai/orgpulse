@@ -147,6 +147,7 @@ type Dashboard struct {
 	BlueprintID    string    `json:"blueprintid,omitempty"`
 	BlueprintIDs   []string  `json:"blueprintids,omitempty"`
 	Diagrams       []Diagram `json:"diagrams,omitempty"`
+	AuthGroups     []string  `json:"-"`
 }
 
 type Diagram struct {

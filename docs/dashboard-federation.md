@@ -9,11 +9,17 @@ does not federate individual diagrams or metrics.
 
 ## Design
 
-A federated dashboard is a normal OrgPulse dashboard whose configuration
-references a target ID. Deployment administrators define the target allowlist
-with an upstream base URL, workflow-token credential reference, and expected
-identity-token audience. Dashboard configuration never stores credentials or
-arbitrary upstream URLs.
+A federated dashboard is a normal OrgPulse dashboard whose target URL, audience,
+optional view, and bearer token are configured by an administrator under
+**Admin → Federated Dashboards**. The bearer token is stored server-side in the
+dashboard-owned credential store and is never returned to the browser or API
+client.
+Deployment administrators configure only the federation gateway URL, UI origin,
+signing key, and private-network policy.
+
+Federated dashboards can optionally specify one or more authorization groups.
+When groups are configured, only their members, operators, and administrators
+can see the dashboard in the sidebar or access it through the gateway.
 
 It can also set an optional, non-empty target-specific `view` identifier. The
 gateway treats this dashboard configuration as authoritative: it ignores any
@@ -107,8 +113,9 @@ assets or generic HTML/JavaScript URL rewriting.
 
 ## Security requirements
 
-- Federation targets are allowlisted and use SSRF-safe URL and redirect checks.
-- Upstream credentials remain server-side and are referenced by key.
+- Federation targets use SSRF-safe URL and redirect checks.
+- Upstream credentials remain server-side; configure `CONFIG_ENCRYPTION_KEY` to
+  encrypt them at rest.
 - The gateway enforces dashboard authorization on every request.
 - Tokens are signed, short lived, target-audience restricted, and never logged.
 - Each iframe receives a short-lived token scoped to its dashboard, so a target
@@ -130,6 +137,7 @@ federated dashboard requires them.
 
 Set `FEDERATION_DEMO_ENABLED=true` to expose `/federation-demo` on the UI host.
 It validates a delegated JWT and displays safe claim metadata without exposing
-the JWT or service credential. Configure a target with
+the JWT or service credential. Configure a target with audience
+`federation-demo` and
 `upstream_url: "http://127.0.0.1:9090/federation-demo"` so the gateway reaches
 the application directly inside its pod rather than through oauth-proxy.

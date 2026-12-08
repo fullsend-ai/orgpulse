@@ -151,10 +151,10 @@ func TestValidateFederatedDashboardConfig(t *testing.T) {
 	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":"team-tracker::org-dashboard"}`)); got != "" {
 		t.Errorf("valid federation config = %q", got)
 	}
-	if got := validateDashboardConfig("federated", nil); got != "federated dashboard config.target_id is required" {
-		t.Errorf("missing federation config = %q", got)
+	if got := validateDashboardConfig("federated", nil); got != "" {
+		t.Errorf("pending federation config = %q", got)
 	}
-	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":""}`)); got != "federated dashboard config.target_id is required" {
+	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":""}`)); got != "" {
 		t.Errorf("empty federation target = %q", got)
 	}
 	if got := validateDashboardConfig("federated", json.RawMessage(`{"target_id":"delivery","view":" "}`)); got != federationViewInvalid {

@@ -9,6 +9,7 @@ const DashboardsPanel = lazy(() => import('./DashboardsPanel'))
 const SourcesPanel = lazy(() => import('./SourcesPanel'))
 const ConfigPanel = lazy(() => import('./ConfigPanel'))
 const SidebarGroupsPanel = lazy(() => import('./SidebarGroupsPanel'))
+const FederatedDashboardsPanel = lazy(() => import('./FederatedDashboardsPanel'))
 const SubscriptionsPanel = lazy(() => import('./AdminSubscriptionsPanel'))
 const AlertsPanel = lazy(() => import('./AdminAlertsPanel'))
 const QueriesPanel = lazy(() => import('./QueriesPanel'))
@@ -30,6 +31,7 @@ const TABS: TabDef[] = [
   { id: 'teams', label: 'Teams' },
   { id: 'dashboards', label: 'Scoped Dashboards' },
   { id: 'system-dashboards', label: 'System Dashboards' },
+  { id: 'federated-dashboards', label: 'Federated Dashboards' },
   { id: 'sources', label: 'Sources' },
   { id: 'config', label: 'Configuration' },
   { id: 'sidebar-groups', label: 'Sidebar Groups' },
@@ -131,6 +133,7 @@ export default function AdminPage({ isAdmin, closing, onBack }: AdminPageProps) 
       case 'sources': return <SourcesPanel />
       case 'config': return <ConfigPanel />
       case 'sidebar-groups': return <SidebarGroupsPanel />
+      case 'federated-dashboards': return <FederatedDashboardsPanel />
       case 'subscriptions': return <SubscriptionsPanel />
       case 'alerts': return <AlertsPanel />
       case 'queries': return <QueriesPanel />

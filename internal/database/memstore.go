@@ -57,7 +57,8 @@ type MemStore struct {
 	apiKeyHashes map[int64]string
 	apiKeySeq    int64
 
-	workflowTokens map[string]WorkflowToken
+	workflowTokens           map[string]WorkflowToken
+	federatedDashboardTokens map[int64]string
 }
 
 func NewMemStore() *MemStore {
@@ -99,6 +100,7 @@ func (s *MemStore) init() {
 	s.apiKeyHashes = make(map[int64]string)
 	s.apiKeySeq = 0
 	s.workflowTokens = make(map[string]WorkflowToken)
+	s.federatedDashboardTokens = make(map[int64]string)
 }
 
 func (s *MemStore) ClearConfig(_ context.Context) error {
@@ -427,6 +429,27 @@ func (s *MemStore) ListDashboardRows(_ context.Context, ownerType, ownerID strin
 	return out, nil
 }
 
+func (s *MemStore) ListFederatedDashboardRows(_ context.Context) ([]DashboardRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]DashboardRow, 0)
+	for _, dashboard := range s.dashboards {
+		if dashboard.Type == "federated" {
+			out = append(out, dashboard)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].OwnerType != out[j].OwnerType {
+			return out[i].OwnerType < out[j].OwnerType
+		}
+		if out[i].OwnerID != out[j].OwnerID {
+			return out[i].OwnerID < out[j].OwnerID
+		}
+		return out[i].AutoID < out[j].AutoID
+	})
+	return out, nil
+}
+
 func (s *MemStore) GetDashboardRow(_ context.Context, id int64) (*DashboardRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -454,6 +477,9 @@ func (s *MemStore) UpdateDashboard(_ context.Context, id int64, input DashboardR
 	}
 	input.AutoID = id
 	s.dashboards[id] = input
+	if input.Type != "federated" {
+		delete(s.federatedDashboardTokens, id)
+	}
 	return nil
 }
 
@@ -464,7 +490,50 @@ func (s *MemStore) DeleteDashboard(_ context.Context, id int64) error {
 		return ErrNotFound
 	}
 	delete(s.dashboards, id)
+	delete(s.federatedDashboardTokens, id)
 	return nil
+}
+
+func (s *MemStore) UpdateFederatedDashboardSettings(_ context.Context, id int64, settings FederatedDashboardSettings) (*DashboardRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dashboard, ok := s.dashboards[id]
+	if !ok || dashboard.Type != "federated" {
+		return nil, ErrNotFound
+	}
+	dashboard.Config = dashboardConfigFromDB(settings.Config)
+	dashboard.Icon = settings.Icon
+	s.dashboards[id] = dashboard
+	if settings.Token != nil {
+		s.federatedDashboardTokens[id] = *settings.Token
+	} else if settings.ClearToken {
+		delete(s.federatedDashboardTokens, id)
+	}
+	return &dashboard, nil
+}
+
+func (s *MemStore) ResolveFederatedDashboardToken(_ context.Context, id int64) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	token, ok := s.federatedDashboardTokens[id]
+	if !ok {
+		return "", ErrNotFound
+	}
+	return token, nil
+}
+
+func (s *MemStore) LoadFederatedDashboardCredential(_ context.Context, id int64) ([]byte, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dashboard, ok := s.dashboards[id]
+	if !ok || dashboard.Type != "federated" {
+		return nil, "", ErrNotFound
+	}
+	token, ok := s.federatedDashboardTokens[id]
+	if !ok {
+		return nil, "", ErrNotFound
+	}
+	return append([]byte(nil), dashboard.Config...), token, nil
 }
 
 // --- Sources ---

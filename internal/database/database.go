@@ -202,6 +202,23 @@ type ConfigStore interface {
 	PingContext(ctx context.Context) error
 }
 
+type FederatedDashboardStore interface {
+	ListFederatedDashboardRows(ctx context.Context) ([]DashboardRow, error)
+}
+
+type FederatedDashboardSettings struct {
+	Config     []byte
+	Icon       string
+	Token      *string
+	ClearToken bool
+}
+
+type FederatedDashboardCredentialStore interface {
+	UpdateFederatedDashboardSettings(ctx context.Context, id int64, settings FederatedDashboardSettings) (*DashboardRow, error)
+	ResolveFederatedDashboardToken(ctx context.Context, id int64) (string, error)
+	LoadFederatedDashboardCredential(ctx context.Context, id int64) ([]byte, string, error)
+}
+
 type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)

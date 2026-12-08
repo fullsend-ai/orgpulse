@@ -2,9 +2,16 @@ import { useEffect, useState } from 'react'
 import type { Dashboard } from './api'
 
 function federationTargetID(config: unknown): string | null {
-  if (!config || typeof config !== 'object' || Array.isArray(config)) return null
-  const targetID = (config as { target_id?: unknown }).target_id
-  return typeof targetID === 'string' && targetID ? targetID : null
+ if (!config || typeof config !== 'object' || Array.isArray(config)) return null
+ const targetID = (config as { target_id?: unknown }).target_id
+ return typeof targetID === 'string' && targetID ? targetID : null
+}
+
+function federationTargetConfigured(config: unknown): boolean {
+  if (federationTargetID(config)) return true
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false
+  const { upstream_url: upstreamURL, audience } = config as { upstream_url?: unknown; audience?: unknown }
+  return typeof upstreamURL === 'string' && upstreamURL.trim() !== '' && typeof audience === 'string' && audience.trim() !== ''
 }
 
 function federationView(config: unknown): string | null {
@@ -22,7 +29,7 @@ function frameTokenError(status: number): string {
 }
 
 export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard: Dashboard; gatewayURL: string | undefined; ready: boolean }) {
-  const targetID = federationTargetID(dashboard.config)
+  const targetConfigured = federationTargetConfigured(dashboard.config)
   const view = federationView(dashboard.config)
   const [frameToken, setFrameToken] = useState('')
   const [loadError, setLoadError] = useState('')
@@ -30,12 +37,12 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    if (!ready && gatewayURL && targetID) {
+    if (!ready && gatewayURL && targetConfigured) {
       const returnPath = `${window.location.pathname}${window.location.search}`
       window.location.assign(`${gatewayURL}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
       return
     }
-    if (!ready || !targetID) return
+    if (!ready || !targetConfigured) return
     const controller = new AbortController()
     setFrameToken('')
     setLoadError('')
@@ -53,7 +60,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
         if ((error as Error).name !== 'AbortError') setLoadError((error as Error).message || 'Unable to prepare the federated dashboard.')
       })
     return () => controller.abort()
-  }, [dashboard.auto_id, gatewayURL, ready, retry, targetID])
+  }, [dashboard.auto_id, gatewayURL, ready, retry, targetConfigured])
 
   useEffect(() => {
     if (!ready) return
@@ -67,7 +74,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
     return () => window.clearTimeout(timeout)
   }, [frameToken, loaded, loadError])
 
-  if (!targetID) {
+  if (!targetConfigured) {
     return <div className="dashboard-empty">This federated dashboard has no federation target configured.</div>
   }
   if (!gatewayURL) {

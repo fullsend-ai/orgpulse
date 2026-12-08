@@ -160,7 +160,7 @@ func jiraTableDataHandler(store database.ConfigStore, outbound outboundConfig) h
 			return
 		}
 		if !visible(w, r, func(g authz.Grant) bool {
-			return canReadOwner(g, dashboard.OwnerType, dashboard.OwnerID)
+			return canReadDashboard(g, dashboard)
 		}) {
 			return
 		}

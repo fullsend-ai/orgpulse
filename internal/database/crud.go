@@ -682,14 +682,22 @@ func (s *MySQLStore) DeleteEntityConfig(ctx context.Context, entityType, entityI
 // --------------- Dashboards ---------------
 
 func (s *MySQLStore) ListDashboardRows(ctx context.Context, ownerType, ownerID string) ([]DashboardRow, error) {
+	return s.listDashboardRows(ctx, `WHERE owner_type=? AND owner_id=? ORDER BY id`, ownerType, ownerID)
+}
+
+func (s *MySQLStore) ListFederatedDashboardRows(ctx context.Context) ([]DashboardRow, error) {
+	return s.listDashboardRows(ctx, `WHERE type='federated' ORDER BY owner_type, owner_id, id`)
+}
+
+func (s *MySQLStore) listDashboardRows(ctx context.Context, where string, args ...any) ([]DashboardRow, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, owner_type, owner_id, dashboard_id, type, title,
 		        COALESCE(description, ''), COALESCE(chat_url, ''),
 		        COALESCE(ai_analytics_url, ''), COALESCE(default_source, ''),
 		        COALESCE(connection_id, ''), COALESCE(jira_project, ''),
 		        COALESCE(icon, ''), COALESCE(category, ''), config
-		 FROM dashboards WHERE owner_type=? AND owner_id=? ORDER BY id`,
-		ownerType, ownerID)
+		 FROM dashboards `+where,
+		args...)
 	if err != nil {
 		return nil, err
 	}
@@ -846,6 +854,11 @@ func (s *MySQLStore) UpdateDashboard(ctx context.Context, id int64, input Dashbo
 	}
 	if err := insertDashboardChildren(ctx, tx, id, input); err != nil {
 		return err
+	}
+	if input.Type != "federated" {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM federated_dashboard_credentials WHERE dashboard_id=?", id); err != nil {
+			return err
+		}
 	}
 	if owned {
 		return tx.Commit()
@@ -1308,6 +1321,7 @@ func (s *MySQLStore) ClearConfig(ctx context.Context) error {
 		"json_schemas",
 		"workflows",
 		"workflow_tokens",
+		"federated_dashboard_credentials",
 		"entity_config",
 		"org_products",
 		"product_teams",

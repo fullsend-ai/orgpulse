@@ -33,7 +33,7 @@ All configuration is via environment variables.
 | `FEDERATION_GATEWAY_URL` | no* | — | Public federation Route URL; an origin without a path uses the default `/federation` path |
 | `FEDERATION_UI_ORIGIN` | no* | — | Public OrgPulse UI origin allowed to frame the federation Route |
 | `FEDERATION_SIGNING_KEY` | no* | — | Base64-encoded 32-byte Ed25519 seed or 64-byte private key used to sign remote-user delegation tokens; generate a seed with `openssl rand -base64 32` |
-| `FEDERATION_TARGETS` | no* | — | JSON allowlist of federation targets: `id`, `upstream_url`, `audience`, and a workflow-token `token_key` |
+| `FEDERATION_TARGETS` | no | — | Legacy JSON allowlist of federation targets. New targets are configured per dashboard in **Admin → Federated Dashboards** |
 | `FEDERATION_DEMO_ENABLED` | no | `false` | Enable the `/federation-demo` staging test page |
 | `PUBLIC_API_URL` | no | — | External base URL for programmatic API access, shown next to API keys in Admin → API Keys. When unset, a host named `devlake-dashboard…` is shown as `devlake-dashboard-api…` |
 | `AI_ANALYTICS_URL` | no§ | — | AI endpoint for per-element analysis (receives JSON, returns HTML) |
@@ -51,7 +51,7 @@ All configuration is via environment variables.
 
 §All four of `AI_ANALYTICS_URL`, `AI_SUMMARY_URL`, `SMTP_HOST`, and `SMTP_FROM` plus a configured database are required to enable the report service (`POST /sendreport`). Without them, the endpoint returns 503.
 
-*All four federation variables are required to enable dashboard federation. The
+*`FEDERATION_GATEWAY_URL`, `FEDERATION_UI_ORIGIN`, and `FEDERATION_SIGNING_KEY` are required to enable dashboard federation. The
 deployment must expose `FEDERATION_GATEWAY_URL` through the same oauth-proxy as
 the UI, add its OAuth callback URI, and route it to the OrgPulse Service.
 

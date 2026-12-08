@@ -52,6 +52,34 @@ function parseDiagrams(raw: string): DiagramConfig[] {
   return diagrams as DiagramConfig[]
 }
 
+function authGroupsFromConfig(config: unknown): string {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return ''
+  const groups = (config as { auth_groups?: unknown }).auth_groups
+  return Array.isArray(groups) && groups.every(group => typeof group === 'string') ? groups.join(', ') : ''
+}
+
+function configWithoutAuthGroups(config: unknown): unknown {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return config
+  const { auth_groups: _, ...rest } = config as Record<string, unknown>
+  return Object.keys(rest).length > 0 ? rest : undefined
+}
+
+function withAuthGroups(config: unknown, authGroups: string): unknown {
+  const groups = authGroups.split(',').map(group => group.trim()).filter(Boolean)
+  if (config && typeof config === 'object' && !Array.isArray(config) && Object.prototype.hasOwnProperty.call(config, 'auth_groups')) {
+    throw new Error('Use the Authorized Groups field instead of config.auth_groups')
+  }
+  if (groups.length === 0) {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return config
+    const { auth_groups: _, ...rest } = config as Record<string, unknown>
+    return Object.keys(rest).length > 0 ? rest : undefined
+  }
+  if (config !== undefined && (!config || typeof config !== 'object' || Array.isArray(config))) {
+    throw new Error('System dashboard config must be a JSON object when authorized groups are set')
+  }
+  return { ...(config as Record<string, unknown> | undefined), auth_groups: groups }
+}
+
 export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: boolean }) {
   const { toast, openModal, closeModal, confirm, consumeNavParams } = useAdmin()
   const [items, setItems] = useState<Dashboard[]>([])
@@ -103,8 +131,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let icon = ''
     let category = ''
     let externalURL = ''
-    let federationTargetID = ''
-    let federationView = ''
+    let authGroups = ''
     let configJson = ''
     let diagramsJson = '[]'
     const Form = () => {
@@ -117,14 +144,13 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fIcon, setFIcon] = useState(icon)
       const [fCategory, setFCategory] = useState(category)
       const [fExternalURL, setFExternalURL] = useState(externalURL)
-      const [fFederationTargetID, setFFederationTargetID] = useState(federationTargetID)
-      const [fFederationView, setFFederationView] = useState(federationView)
+      const [fAuthGroups, setFAuthGroups] = useState(authGroups)
       const [fConfig, setFConfig] = useState(configJson)
       const [fDiagrams, setFDiagrams] = useState(diagramsJson)
       const [diagramError, setDiagramError] = useState('')
       dashOwnerType = fOwnerType; dashOwnerId = fOwnerId; dashboardId = fDashId
       type = fType; title = fTitle; description = fDesc; icon = fIcon; category = fCategory
-      externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView; configJson = fConfig; diagramsJson = fDiagrams
+      externalURL = fExternalURL; authGroups = fAuthGroups; configJson = fConfig; diagramsJson = fDiagrams
       return (
         <div>
           <h3 className="adm-modal-title">Add Dashboard</h3>
@@ -140,13 +166,9 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           <label>Description<input value={fDesc} onChange={e => setFDesc(e.target.value)} /></label>
           <label>Icon<input value={fIcon} onChange={e => setFIcon(e.target.value)} placeholder="e.g. ChartLineIcon" /></label>
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
-          {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
-           {fType === 'federated' && <>
-            <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /></label>
-            <small>Must match a deployment-managed federation target.</small>
-            <label>Federation View<input value={fFederationView} onChange={e => setFFederationView(e.target.value)} placeholder="e.g. team-tracker::org-dashboard" aria-describedby="federation-view-add-help" /></label>
-            <small id="federation-view-add-help">Optional target-specific view ID. Valid values come from the federation target; leave blank for its default view.</small>
-           </>}
+           {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
+           {fType === 'federated' && <p className="adm-modal-text">Configure the target URL, audience, bearer token, and view under <strong>Admin → Federated Dashboards</strong> after creating this dashboard.</p>}
+          {systemOnly && fType !== 'federated' && <><label>Authorized Groups (optional)<input value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder="group-a, group-b" /></label><small>Comma-separated groups. When set, only members can see and open this dashboard.</small></>}
            {fType !== 'external' && fType !== 'federated' && <><label>Config (JSON, optional)</label><textarea className="adm-code-textarea" value={fConfig} onChange={e => setFConfig(e.target.value)} rows={8} placeholder={fType === 'jira-table' ? '{"variables":{"assignee":"currentUser()"},"tabs":[...]}' : undefined} /></>}
           {fType !== 'external' && fType !== 'federated' && fType !== 'jira-table' && <>
             <label htmlFor="add-dashboard-diagrams">Diagrams (JSON)</label>
@@ -179,10 +201,11 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
                 if (type === 'external') {
                   config = { url: externalURL.trim() }
                 } else if (type === 'federated') {
-                  config = { target_id: federationTargetID.trim(), ...(federationView.trim() ? { view: federationView.trim() } : {}) }
+                  config = undefined
                 } else {
                   try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
                 }
+                if (systemOnly && type !== 'federated') config = withAuthGroups(config, authGroups)
                 await adminApi('POST', '/api/v1/dashboards', {
                   owner_type: dashOwnerType, owner_id: dashOwnerId,
                   dashboard_id: dashboardId, type, title,
@@ -223,16 +246,11 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let jiraProject = full.jira_project || ''
     let icon = full.icon || ''
     let category = full.category || ''
-    let configJson = full.config === undefined ? '' : JSON.stringify(full.config, null, 2)
+    let configJson = full.config === undefined ? '' : JSON.stringify(systemOnly ? configWithoutAuthGroups(full.config) : full.config, null, 2)
     let externalURL = full.type === 'external' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
       ? String((full.config as { url?: unknown }).url || '')
       : ''
-    let federationTargetID = full.type === 'federated' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
-      ? String((full.config as { target_id?: unknown }).target_id || '')
-      : ''
-    let federationView = full.type === 'federated' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
-      ? String((full.config as { view?: unknown }).view || '')
-      : ''
+    let authGroups = authGroupsFromConfig(full.config)
     let diagramsJson = JSON.stringify(full.diagrams || [], null, 2)
 
     const Form = () => {
@@ -248,14 +266,13 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
       const [fCategory, setFCategory] = useState(category)
       const [fConfig, setFConfig] = useState(configJson)
       const [fExternalURL, setFExternalURL] = useState(externalURL)
-      const [fFederationTargetID, setFFederationTargetID] = useState(federationTargetID)
-      const [fFederationView, setFFederationView] = useState(federationView)
+      const [fAuthGroups, setFAuthGroups] = useState(authGroups)
       const [fDiagrams, setFDiagrams] = useState(diagramsJson)
       const [diagramError, setDiagramError] = useState('')
       dashboardId = fDashId; type = fType; title = fTitle; description = fDesc
       chatUrl = fChatUrl; aiAnalyticsUrl = fAiUrl; defaultSource = fDefaultSrc
       jiraProject = fJira; icon = fIcon; category = fCategory
-      configJson = fConfig; externalURL = fExternalURL; federationTargetID = fFederationTargetID; federationView = fFederationView; diagramsJson = fDiagrams
+      configJson = fConfig; externalURL = fExternalURL; authGroups = fAuthGroups; diagramsJson = fDiagrams
       return (
         <div>
           <h3 className="adm-modal-title">Edit Dashboard #{d.auto_id}</h3>
@@ -268,12 +285,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           {fType === 'external' ? (
             <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>
           ) : fType === 'federated' ? (
-            <>
-              <label>Federation Target ID<input value={fFederationTargetID} onChange={e => setFFederationTargetID(e.target.value)} placeholder="e.g. delivery" required /></label>
-              <small>Must match a deployment-managed federation target.</small>
-              <label>Federation View<input value={fFederationView} onChange={e => setFFederationView(e.target.value)} placeholder="e.g. team-tracker::org-dashboard" aria-describedby="federation-view-edit-help" /></label>
-              <small id="federation-view-edit-help">Optional target-specific view ID. Valid values come from the federation target; leave blank for its default view.</small>
-            </>
+            <p className="adm-modal-text">Manage federation target settings under <strong>Admin → Federated Dashboards</strong>.</p>
           ) : (
             <>
               <label>Config (JSON, optional)</label>
@@ -285,10 +297,11 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               />
             </>
           )}
-          <label>Chat URL<input value={fChatUrl} onChange={e => setFChatUrl(e.target.value)} /></label>
+          {systemOnly && fType !== 'federated' && <><label>Authorized Groups (optional)<input value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder="group-a, group-b" /></label><small>Comma-separated groups. When set, only members can see and open this dashboard.</small></>}
+          {!systemOnly && <label>Chat URL<input value={fChatUrl} onChange={e => setFChatUrl(e.target.value)} /></label>}
           <label>AI Analytics URL<input value={fAiUrl} onChange={e => setFAiUrl(e.target.value)} /></label>
-          <label>Default Source<input value={fDefaultSrc} onChange={e => setFDefaultSrc(e.target.value)} /></label>
-          <label>Jira Project<input value={fJira} onChange={e => setFJira(e.target.value)} /></label>
+          {!systemOnly && <label>Default Source<input value={fDefaultSrc} onChange={e => setFDefaultSrc(e.target.value)} /></label>}
+          {!systemOnly && <label>Jira Project<input value={fJira} onChange={e => setFJira(e.target.value)} /></label>}
           {fType !== 'external' && fType !== 'federated' && fType !== 'jira-table' && <>
             <label htmlFor="edit-dashboard-diagrams">Diagrams (JSON)</label>
             <textarea
@@ -319,9 +332,15 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               if (type === 'external') {
                 config = { url: externalURL.trim() }
               } else if (type === 'federated') {
-                config = { target_id: federationTargetID.trim(), ...(federationView.trim() ? { view: federationView.trim() } : {}) }
+                config = full.config
               } else {
                 try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
+              }
+              try {
+                if (systemOnly && type !== 'federated') config = withAuthGroups(config, authGroups)
+              } catch (error) {
+                toast(error instanceof Error ? error.message : 'Invalid authorized groups', 'error')
+                return
               }
               try {
                 await adminApi('PUT', `/api/v1/dashboards/${d.auto_id}`, {

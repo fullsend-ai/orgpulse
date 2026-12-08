@@ -460,7 +460,7 @@ export function App() {
         />
         {!scopeReady ? (
           <div className="settings-loader"><div className="diagram-card__spinner" /></div>
-        ) : noAccess && !isSystemFullsend && !isSystemJiraTableDashboard ? (
+        ) : noAccess && !isSystemFullsend && !isSystemJiraTableDashboard && !isFederatedDashboard ? (
           <div className="dashboard-content">
             <div className="dashboard-empty">You do not have access to an organization, product, or team.</div>
           </div>
@@ -559,7 +559,7 @@ export function App() {
                     />
                   </div>
                 ) : null}
-                {!isJiraTableDashboard && (isSystemFullsend || !needsSourceData || loadedSourceKey === sourceKey) && (isSystemFullsend ? <DiagramGrid
+                {!isJiraTableDashboard && !isExternalDashboard && !isFederatedDashboard && (isSystemFullsend || !needsSourceData || loadedSourceKey === sourceKey) && (isSystemFullsend ? <DiagramGrid
                   key={SYSTEM_FULLSEND_DASHBOARD_ID}
                   dashboard={currentDashboard}
                   repos={[]}

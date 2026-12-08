@@ -469,7 +469,7 @@ func (s *MySQLStore) loadDashboards(ctx context.Context, ownerType string) (map[
 		`SELECT id, owner_id, dashboard_id, type, title,
 		        COALESCE(description, ''), COALESCE(chat_url, ''),
 		        COALESCE(ai_analytics_url, ''), COALESCE(default_source, ''),
-		        COALESCE(connection_id, ''), COALESCE(jira_project, '')
+		        COALESCE(connection_id, ''), COALESCE(jira_project, ''), config
 		 FROM dashboards WHERE owner_type=? ORDER BY owner_id, id`,
 		ownerType)
 	if err != nil {
@@ -482,12 +482,19 @@ func (s *MySQLStore) loadDashboards(ctx context.Context, ownerType string) (map[
 
 	for rows.Next() {
 		var r dashRow
+		var config []byte
 		if err := rows.Scan(
 			&r.autoID, &r.ownerID, &r.dash.ID, &r.dash.Type, &r.dash.Title,
 			&r.dash.Description, &r.dash.ChatURL, &r.dash.AIAnalyticsURL,
-			&r.dash.DefaultSource, &r.dash.ConnectionID, &r.dash.JiraProject,
+			&r.dash.DefaultSource, &r.dash.ConnectionID, &r.dash.JiraProject, &config,
 		); err != nil {
 			return nil, err
+		}
+		var access struct {
+			AuthGroups []string `json:"auth_groups"`
+		}
+		if json.Unmarshal(config, &access) == nil {
+			r.dash.AuthGroups = access.AuthGroups
 		}
 		autoIDs[r.autoID] = len(dashes)
 		dashes = append(dashes, r)

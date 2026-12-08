@@ -139,7 +139,7 @@ func (s *MySQLStore) decodeConfigValue(entityType, entityID, key, value string) 
 // CheckSecretEncryption fails when stored values are encrypted but no key is
 // configured, or when the configured key cannot decrypt them.
 func (s *MySQLStore) CheckSecretEncryption(ctx context.Context) error {
-	var count, workflowTokenCount int
+	var count, workflowTokenCount, federationCredentialCount int
 	if err := s.db.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM entity_config WHERE config_value LIKE ?", encryptedPrefix+"%").Scan(&count); err != nil {
 		return err
@@ -148,11 +148,15 @@ func (s *MySQLStore) CheckSecretEncryption(ctx context.Context) error {
 		"SELECT COUNT(*) FROM workflow_tokens WHERE token_value LIKE ?", encryptedPrefix+"%").Scan(&workflowTokenCount); err != nil {
 		return err
 	}
-	if count+workflowTokenCount == 0 {
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM federated_dashboard_credentials WHERE token_value LIKE ?", encryptedPrefix+"%").Scan(&federationCredentialCount); err != nil {
+		return err
+	}
+	if count+workflowTokenCount+federationCredentialCount == 0 {
 		return nil
 	}
 	if s.secrets == nil {
-		return fmt.Errorf("%d stored secrets are encrypted but CONFIG_ENCRYPTION_KEY is not set", count+workflowTokenCount)
+		return fmt.Errorf("%d stored secrets are encrypted but CONFIG_ENCRYPTION_KEY is not set", count+workflowTokenCount+federationCredentialCount)
 	}
 	var sample string
 	if count > 0 {
@@ -160,8 +164,13 @@ func (s *MySQLStore) CheckSecretEncryption(ctx context.Context) error {
 			"SELECT config_value FROM entity_config WHERE config_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
 			return err
 		}
+	} else if workflowTokenCount > 0 {
+		if err := s.db.QueryRowContext(ctx,
+			"SELECT token_value FROM workflow_tokens WHERE token_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
+			return err
+		}
 	} else if err := s.db.QueryRowContext(ctx,
-		"SELECT token_value FROM workflow_tokens WHERE token_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
+		"SELECT token_value FROM federated_dashboard_credentials WHERE token_value LIKE ? LIMIT 1", encryptedPrefix+"%").Scan(&sample); err != nil {
 		return err
 	}
 	if _, err := s.secrets.open(sample); err != nil {

@@ -531,9 +531,10 @@ An `external` dashboard displays an external HTML dashboard in a full-frame ifra
 #### Federated dashboards
 
 A `federated` dashboard displays a complete remote HTML dashboard through the
-configured federation gateway. It has no diagrams and its configuration names
-one deployment-managed federation target. Its optional `view` is a non-empty
-target-specific view ID when set:
+configured federation gateway. It has no diagrams. Create the dashboard first,
+then configure its target URL, audience, optional view, and bearer token under
+**Admin → Federated Dashboards**. Its optional `groupID` controls sidebar
+grouping:
 
 ```json
 {
@@ -543,16 +544,27 @@ target-specific view ID when set:
   "type": "federated",
   "title": "Delivery Overview",
   "config": {
-    "target_id": "delivery",
-    "view": "team-tracker::org-dashboard"
+    "groupID": "external-demos"
   }
 }
 ```
 
 The gateway authenticates at its own hostname before it is framed, resolves the
-target's server-side credential, and passes a signed, short-lived user
+dashboard's server-side credential, and passes a signed, short-lived user
 delegation token to the remote service. See
 [Dashboard Federation](dashboard-federation.md) for deployment requirements.
+
+Admins can list and update federation settings with `GET /api/v1/federated-dashboards`
+and `PUT /api/v1/federated-dashboards/{id}`. A target requires `upstream_url`,
+`audience`, and a `bearer_token` on initial configuration. The API never returns
+the bearer token; it reports only `has_bearer_token`.
+
+`auth_groups` is an optional array of one or more authorization-group names.
+When configured, only group members, operators, and administrators can see or
+open the federated dashboard. The optional `icon` uses the same icon names as
+other dashboards; when omitted, the default dashboard icon is shown.
+
+System dashboards support the same optional `config.auth_groups` setting.
 
 #### Jira table dashboards
 

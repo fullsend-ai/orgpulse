@@ -102,6 +102,8 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("GET /api/v1/dashboards/{id}/jira-tables/{tab}", auth(jiraTableDataHandler(store, opts.outbound)))
 	mux.Handle("PUT /api/v1/dashboards/{id}", auth(dashboardUpdateTeamAwareHandler(store)))
 	mux.Handle("DELETE /api/v1/dashboards/{id}", auth(dashboardDeleteTeamAwareHandler(store)))
+	mux.Handle("GET /api/v1/federated-dashboards", admin(federatedDashboardSettingsListHandler(store)))
+	mux.Handle("PUT /api/v1/federated-dashboards/{id}", admin(federatedDashboardSettingsPutHandler(store, opts.outbound.AllowPrivate)))
 
 	mux.Handle("GET /api/v1/teams/{teamId}/sync-status", auth(syncStatusHandler(store)))
 	mux.Handle("GET /api/v1/teams/{teamId}/sources", auth(sourceListHandler(store)))
@@ -418,11 +420,19 @@ func dashboardCreateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusBadRequest, "owner_type, owner_id, dashboard_id, type, and title are required")
 			return
 		}
+		if input.Type == "federated" {
+			input.Config = nil
+			input.Diagrams = nil
+		}
 		if msg := validateDashboardDiagrams(input.Type, input.Diagrams); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
 		if msg := validateDashboardConfig(input.Type, input.Config); msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		if msg := validateDashboardAuthorization(input); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
@@ -501,11 +511,27 @@ func dashboardUpdateTeamAwareHandler(store database.ConfigStore) http.HandlerFun
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if existing.Type == "federated" {
+			if input.Type != "federated" {
+				writeError(w, http.StatusBadRequest, "federated dashboard type cannot be changed")
+				return
+			}
+			input.Config = existing.Config
+		} else if input.Type == "federated" {
+			writeError(w, http.StatusBadRequest, "dashboard type cannot be changed to federated")
+			return
+		}
+		input.OwnerType = existing.OwnerType
+		input.OwnerID = existing.OwnerID
 		if msg := validateDashboardDiagrams(input.Type, input.Diagrams); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
 		if msg := validateDashboardConfig(input.Type, input.Config); msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		if msg := validateDashboardAuthorization(input); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
@@ -562,8 +588,6 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 		switch dashboardType {
 		case "external":
 			return "external dashboard config.url is required"
-		case "federated":
-			return federationTargetRequired
 		case "jira-table":
 			return jiraTableConfigRequired
 		default:
@@ -591,6 +615,16 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 	parsed, err := url.ParseRequestURI(strings.TrimSpace(external.URL))
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return "external dashboard config.url must be an absolute HTTP(S) URL"
+	}
+	return ""
+}
+
+func validateDashboardAuthorization(input database.DashboardRow) string {
+	if input.OwnerType != "system" || input.Type == "federated" {
+		return ""
+	}
+	if _, valid := dashboardAuthorizationGroups(input.Config); !valid {
+		return "dashboard config.auth_groups must be an array of non-empty group names"
 	}
 	return ""
 }
@@ -1669,6 +1703,15 @@ func dashboardListHandler(store database.ConfigStore) http.HandlerFunc {
 		if rows == nil {
 			rows = []database.DashboardRow{}
 		}
+		if grant, ok := grantFromContext(r.Context()); ok {
+			visibleRows := make([]database.DashboardRow, 0, len(rows))
+			for _, row := range rows {
+				if canReadDashboard(grant, &row) {
+					visibleRows = append(visibleRows, row)
+				}
+			}
+			rows = visibleRows
+		}
 		writeJSON(w, http.StatusOK, rows)
 	}
 }
@@ -1689,7 +1732,7 @@ func dashboardGetHandler(store database.ConfigStore) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		if !visible(w, r, func(g authz.Grant) bool { return canReadOwner(g, row.OwnerType, row.OwnerID) }) {
+		if !visible(w, r, func(g authz.Grant) bool { return canReadDashboard(g, row) }) {
 			return
 		}
 		writeJSON(w, http.StatusOK, row)

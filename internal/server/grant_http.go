@@ -78,6 +78,8 @@ func filterOrgs(grant authz.Grant, orgs []database.Org) []database.Org {
 			org.Dashboards = nil
 			org.Config = nil
 			org.Products = filterIDs(org.Products, grant.CanReadProduct)
+		} else {
+			org.Dashboards = filterDashboardAccess(grant, org.Dashboards)
 		}
 		out = append(out, org)
 	}
@@ -100,8 +102,20 @@ func filterProducts(grant authz.Grant, products []database.Product) []database.P
 			product.Dashboards = nil
 			product.Config = nil
 			product.Teams = filterIDs(product.Teams, grant.CanReadTeam)
+		} else {
+			product.Dashboards = filterDashboardAccess(grant, product.Dashboards)
 		}
 		out = append(out, product)
+	}
+	return out
+}
+
+func filterDashboardAccess(grant authz.Grant, dashboards []database.Dashboard) []database.Dashboard {
+	out := make([]database.Dashboard, 0, len(dashboards))
+	for _, dashboard := range dashboards {
+		if len(dashboard.AuthGroups) == 0 || grant.HasAnyGroup(dashboard.AuthGroups) {
+			out = append(out, dashboard)
+		}
 	}
 	return out
 }

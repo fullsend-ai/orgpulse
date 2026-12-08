@@ -511,7 +511,7 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		return nil
 	}
 	if query.hasSystemFullsendScope() {
-		allowed, err := az.allowsSystemFullsendWorkflow(ctx, workflowName)
+		allowed, err := az.allowsSystemFullsendWorkflow(ctx, grant, workflowName)
 		if err != nil {
 			return err
 		}

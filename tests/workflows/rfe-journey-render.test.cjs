@@ -44,3 +44,20 @@ test('journey displays scoped records and keeps missing stages unknown', () => {
   assert.match(linkedHtml, /Epic: 1 recorded Epic task/)
   assert.doesNotMatch(linkedHtml, /Latest run succeeded/)
 })
+
+test('Epic task evidence links render without a matching Jira issue', () => {
+  const built = esbuild.buildSync({
+    entryPoints: [path.join(root, 'web/patternfly/src/charts/RFEJourney.tsx')],
+    bundle: true, write: false, platform: 'node', format: 'cjs',
+    external: ['react', 'react-dom'], loader: { '.css': 'empty' },
+  })
+  const result = { exports: {} }
+  new Function('module', 'exports', 'require', built.outputFiles[0].text)(result, result.exports, frontendRequire)
+  const row = { connection_id: 1, source_instance: 'jira.example', strategy_id: 's', generated_epic_id: 'PLAN-7-E001', recorded_jira_key: null, observation_id: 'epic', source_id: 'producer', station_id: 'epic', execution_id: 'run', report_url: 'https://gitlab.example/reports/epic-1' }
+  const html = renderToStaticMarkup(React.createElement(result.exports.EpicDetails, { rows: [row], issues: [], expanded: false }))
+  assert.match(html, /PLAN-7-E001/)
+  assert.match(html, /href="https:\/\/gitlab\.example\/reports\/epic-1"[^>]*>.*Evidence ↗/)
+  assert.doesNotMatch(html, /Run report/)
+  const unsafe = renderToStaticMarkup(React.createElement(result.exports.EpicDetails, { rows: [{ ...row, report_url: 'http://gitlab.example/reports/epic-1' }], issues: [], expanded: false }))
+  assert.doesNotMatch(unsafe, /Evidence/)
+})

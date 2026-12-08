@@ -157,7 +157,7 @@ function AssessmentReports({ rfe, requestBody }: { rfe: JourneyItem; requestBody
   </details>
 }
 
-function EpicDetails({ rows, issues, expanded }: { rows: JourneyEpicRow[]; issues: JiraIssue[]; expanded: boolean }) {
+export function EpicDetails({ rows, issues, expanded }: { rows: JourneyEpicRow[]; issues: JiraIssue[]; expanded: boolean }) {
   return <>{groupJourneyEpics(rows).map(group => <div key={group.identity}>
     <div className="rfe-journey__epic-links"><details>
     <summary>
@@ -169,6 +169,7 @@ function EpicDetails({ rows, issues, expanded }: { rows: JourneyEpicRow[]; issue
       const key = task.jiraKeys.length === 1 ? task.jiraKeys[0] : task.generatedId
       return <li className="rfe-journey__epic-task" key={task.generatedId}>
         {link ? <a href={link} target="_blank" rel="noopener noreferrer"><JiraMark /> {key}</a> : <span>{key}</span>}
+        {task.reportUrls.map((url, index) => <span key={url}><ReportLink url={url} label={task.reportUrls.length > 1 ? `Evidence ${index + 1}` : 'Evidence'} /></span>)}
         {task.jiraKeys.length > 1 && <div>Multiple Jira keys recorded</div>}
       </li>
     })}</ul>

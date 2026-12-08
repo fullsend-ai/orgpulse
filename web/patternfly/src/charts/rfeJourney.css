@@ -8,7 +8,7 @@
 .rfe-journey__link { border: 0; background: none; color: #06c; text-decoration: underline; cursor: pointer; }
 .rfe-journey__source { font-size: .75rem; color: #5a687b; }
 .rfe-journey__marker { display: inline-block; width: 5rem; height: .45rem; border: 1px solid #8a9bb2; border-radius: .2rem; }
-.rfe-journey__overlay { position: fixed; inset: 0; z-index: 1000; background: #0006; }
+.rfe-journey__overlay { position: fixed; inset: 0; z-index: 10000; background: #0006; }
 .rfe-journey__drawer { position: absolute; right: 0; top: 0; height: 100%; width: min(46rem, 100%); background: white; overflow-y: auto; box-shadow: -2px 0 8px #0003; }
 .rfe-journey__drawer header { display: flex; justify-content: space-between; padding: 1.25rem; font-size: 1.2rem; }
 .rfe-journey__drawer header button { border: 0; background: none; cursor: pointer; }
@@ -102,10 +102,10 @@
 .rfe-journey__marker--tooltip { position: relative; cursor: default; }
 .rfe-journey__marker--tooltip:focus-visible { outline: 2px solid #0066cc; outline-offset: 3px; }
 
-.rfe-journey__marker-popup { position: fixed; z-index: 1100; transform: translateX(-50%); max-width: min(20rem, 90vw); background: #222831; color: #fff; border-radius: 5px; padding: .5rem .65rem; font-size: .75rem; line-height: 1.5; box-shadow: 0 2px 6px #0003; pointer-events: none; }
+.rfe-journey__marker-popup { position: fixed; z-index: 10001; transform: translateX(-50%); max-width: min(20rem, 90vw); background: #222831; color: #fff; border-radius: 5px; padding: .5rem .65rem; font-size: .75rem; line-height: 1.5; box-shadow: 0 2px 6px #0003; pointer-events: none; }
 .rfe-journey__now-help-button { padding: 0 .15rem; border: 0; background: transparent; color: #405675; cursor: pointer; font-size: .8rem; }
 .rfe-journey__now-help-button:focus-visible { outline: 2px solid #0066cc; outline-offset: 2px; }
-.rfe-journey__now-help { position: fixed; z-index: 1100; width: min(20rem, calc(100vw - 24px)); padding: .8rem; background: #fff; color: #172b4d; border: 1px solid #ccd8e8; border-radius: 4px; box-shadow: 0 3px 12px #0002; font-size: .8rem; line-height: 1.5; white-space: normal; }
+.rfe-journey__now-help { position: fixed; z-index: 10001; width: min(20rem, calc(100vw - 24px)); padding: .8rem; background: #fff; color: #172b4d; border: 1px solid #ccd8e8; border-radius: 4px; box-shadow: 0 3px 12px #0002; font-size: .8rem; line-height: 1.5; white-space: normal; }
 .rfe-journey__now-help p { margin: 0; }
 .rfe-journey__path a, .rfe-journey__stage-outbound a, .rfe-journey__stage-outbound summary { color: #06c; }
 .rfe-journey__stage-outbound { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; padding: 0 1rem 1rem 2.25rem; line-height: 1.65; }

@@ -1,7 +1,7 @@
 -- +goose NO TRANSACTION
 -- +goose Up
 CREATE TABLE federated_dashboard_credentials (
-    dashboard_id BIGINT NOT NULL,
+    dashboard_id INT NOT NULL,
     token_value TEXT NOT NULL,
     PRIMARY KEY (dashboard_id),
     CONSTRAINT fk_federated_dashboard_credentials_dashboard

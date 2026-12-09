@@ -205,6 +205,17 @@
     ]
   },
   {
+    "dashboard_id": "rfe-journey",
+    "type": "rfe-journey",
+    "title": "RFE Journey",
+    "description": "RFE and Strategy evidence for the team's configured AISDLC projects.",
+    "icon": "ChartBarIcon",
+    "category": "",
+    "diagrams": [
+      {"position": 0, "type": "json", "endpoint": "/workflows/production/aisdlcrfejourney", "title": "RFE journey", "span": 2, "ai_analytics": true}
+    ]
+  },
+  {
     "dashboard_id": "aisdlc-station-costs",
     "type": "station-usage",
     "title": "AISDLC Station Costs",

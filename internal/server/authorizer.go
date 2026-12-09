@@ -70,6 +70,41 @@ func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, wor
 	return false, nil
 }
 
+// isRFEJourneyWorkflow reports whether name is one of the RFE Journey
+// workflows. The workflow store matches names case-insensitively, so the
+// comparison ignores case; otherwise a case variant would be executed as the
+// workflow while skipping its authorization policy. "-" and "_" are part of the
+// stored name, so workflows that differ by those characters are different
+// workflows.
+func isRFEJourneyWorkflow(name string) bool {
+	switch strings.ToLower(name) {
+	case "aisdlcrfejourney", "aisdlcrfejourneyassessments", "aisdlcrfejourneyjira", "aisdlcrfejourneyepicjira":
+		return true
+	}
+	return false
+}
+
+func (a *Authorizer) allowsRFEJourneyWorkflow(ctx context.Context, teamID, workflowName string) (bool, error) {
+	if !isRFEJourneyWorkflow(workflowName) {
+		return false, nil
+	}
+	dashboards, err := a.store.ListDashboardRows(ctx, "team", teamID)
+	if err != nil {
+		return false, err
+	}
+	for _, dashboard := range dashboards {
+		if dashboard.DashboardID != "rfe-journey" {
+			continue
+		}
+		for _, diagram := range dashboard.Diagrams {
+			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/aisdlcrfejourney") {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (a *Authorizer) Resolve(ctx context.Context, id Identity) (authz.Grant, error) {
 	tree, err := loadTree(ctx, a.store)
 	if err != nil {

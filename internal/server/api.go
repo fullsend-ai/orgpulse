@@ -5068,7 +5068,7 @@ func workflowLiveHandler(store database.ConfigStore, exec *WorkflowExecutor, az 
 		}
 
 		ident, _ := identityFromContext(r.Context())
-		if err := authorizeMetricInput(r.Context(), az, ident, input, name); err != nil {
+		if err := authorizeMetricInput(r.Context(), az, ident, input, wf.Name); err != nil {
 			writeMetricError(w, err)
 			return
 		}
@@ -5130,7 +5130,7 @@ func workflowLiveVersionHandler(store database.ConfigStore, exec *WorkflowExecut
 		}
 
 		ident, _ := identityFromContext(r.Context())
-		if err := authorizeMetricInput(r.Context(), az, ident, input, name); err != nil {
+		if err := authorizeMetricInput(r.Context(), az, ident, input, wf.Name); err != nil {
 			writeMetricError(w, err)
 			return
 		}

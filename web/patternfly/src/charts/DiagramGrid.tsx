@@ -16,6 +16,7 @@ import StagesDiagram from './StagesDiagram'
 import TimelineDiagram from './TimelineDiagram'
 import DashboardDivider from './DashboardDivider'
 import TextBox, { type TextBoxData } from './TextBox'
+import RFEJourney from './RFEJourney'
 import { Portal } from '../Portal'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { cleanDiagramLabel } from './diagramLabel'
@@ -25,7 +26,7 @@ type DiagramType =
   | 'table' | 'barChart' | 'stats' | 'knots' | 'info'
   | 'stagedoughnut' | 'sankey' | 'doughnut' | 'line'
   | 'scatter' | 'stages' | 'bar'
-  | 'timeline' | 'text'
+  | 'timeline' | 'text' | 'rfe-journey'
 
 const CACHE_TTL_MS = 30 * 60 * 1000
 const NO_TYPE_PARAMS: TypeParams = { params: {}, missing: [] }
@@ -146,12 +147,13 @@ function dataUpdatedAt(value: unknown): number | undefined {
 
 type LineControlValue = string | number | boolean
 
-function renderDiagramContent(
+export function renderDiagramContent(
   type: DiagramType,
   data: Record<string, unknown>,
   lineControlValues?: Record<string, LineControlValue>,
   onLineControlChange?: (param: string, value: LineControlValue) => void,
   onDeepLink?: (href: string) => void,
+  requestBody?: Record<string, unknown>,
 ) {
   switch (type) {
     case 'line': return <LineChart data={data} controlValues={lineControlValues} onControlChange={onLineControlChange} />
@@ -166,6 +168,7 @@ function renderDiagramContent(
     case 'stages': return <StagesDiagram data={data} />
     case 'timeline': return <TimelineDiagram data={data} />
     case 'text': return <TextBox data={data as TextBoxData} onDeepLink={onDeepLink} />
+    case 'rfe-journey': return <RFEJourney data={data} requestBody={requestBody} />
     case 'info':
       return <div className="diagram-info-message">{(data as { message?: string }).message || ''}</div>
     default:
@@ -369,6 +372,7 @@ function DeepLinkDrawer({
                 lineControlValues,
                 (param, value) => setLineControlValues(values => ({ ...values, [param]: value })),
                 onDeepLink,
+                drawerRequest,
               )}
             </div>
           )}
@@ -476,6 +480,10 @@ export default function DiagramGrid({
   const loadAllDiagrams = useCallback(async () => {
     if (!dashboard.diagrams?.length || !typeParams) return
     if (abortRef.current) abortRef.current.abort()
+    if (dashboard.type === 'rfe-journey' && typeParams.missing.length > 0) {
+      setStates({})
+      return
+    }
     const controller = new AbortController()
     abortRef.current = controller
 
@@ -599,7 +607,7 @@ export default function DiagramGrid({
   useEffect(() => {
     if (!expandedId) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && deepLink === null) setExpandedId(null)
+      if (e.key === 'Escape' && !e.defaultPrevented && deepLink === null) setExpandedId(null)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -644,7 +652,7 @@ export default function DiagramGrid({
             <span key={key}>{i > 0 && ', '}<code>{key}</code></span>
           ))}
           {' '}on the team it is attached to. Until {typeParams.missing.length === 1 ? 'it is' : 'they are'} set,
-          the metrics use the workflow defaults. A team manager or admin can set {typeParams.missing.length === 1 ? 'it' : 'them'} in the team config.
+          {dashboard.type === 'rfe-journey' ? ' the journey cannot load.' : ' the metrics use the workflow defaults.'} A team manager or admin can set {typeParams.missing.length === 1 ? 'it' : 'them'} in the team config.
         </div>
       )}
       <div className={`diagrams-grid${dashboard.type === 'aicommitscanner' ? ' diagrams-grid--ai-commits' : ''}${dashboard.type === 'station-usage' ? ' diagrams-grid--station-usage' : ''}`}>
@@ -685,6 +693,7 @@ export default function DiagramGrid({
                 lineControlValues[id],
                 (param, value) => handleLineControlChange(id, diagram, param, value),
                 handleDeepLink,
+                buildDiagramRequest(diagram, id),
               )}
             </DiagramCard>
           )
@@ -717,6 +726,7 @@ export default function DiagramGrid({
                 lineControlValues[expandedId!],
                 expandedDiagram ? (param, value) => handleLineControlChange(expandedId!, expandedDiagram, param, value) : undefined,
                 handleDeepLink,
+                expandedDiagram ? buildDiagramRequest(expandedDiagram, expandedId!) : undefined,
               )}
             </div>
           </div>

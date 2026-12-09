@@ -11,27 +11,30 @@ function splitKeys(value: string | undefined): string[] {
   return (value || '').split(',').map(v => v.trim()).filter(Boolean)
 }
 
+const aisdlcScope: DashboardTypeParamSpec = {
+  configKeys: ['rfe_jira_project', 'strat_jira_project', 'rfe_station_id', 'strategy_station_id'],
+  build: config => {
+    const lists: Array<[string, string]> = [
+      ['rfe_jira_project', 'rfe_jira_projects'],
+      ['strat_jira_project', 'strat_jira_projects'],
+      ['rfe_station_id', 'rfe_station_ids'],
+      ['strategy_station_id', 'strategy_station_ids'],
+    ]
+    const params: Record<string, unknown> = {}
+    for (const [configKey, param] of lists) {
+      const values = splitKeys(config[configKey])
+      if (values.length > 0) params[param] = values
+    }
+    return params
+  },
+  omitRepos: true,
+}
+
 // Extra request params per dashboard type, built from the team config entries
 // in configKeys. All listed config entries are mandatory.
 export const DASHBOARD_TYPE_PARAMS: Record<string, DashboardTypeParamSpec> = {
-  aisdlc: {
-    configKeys: ['rfe_jira_project', 'strat_jira_project', 'rfe_station_id', 'strategy_station_id'],
-    build: config => {
-      const lists: Array<[string, string]> = [
-        ['rfe_jira_project', 'rfe_jira_projects'],
-        ['strat_jira_project', 'strat_jira_projects'],
-        ['rfe_station_id', 'rfe_station_ids'],
-        ['strategy_station_id', 'strategy_station_ids'],
-      ]
-      const params: Record<string, unknown> = {}
-      for (const [configKey, param] of lists) {
-        const values = splitKeys(config[configKey])
-        if (values.length > 0) params[param] = values
-      }
-      return params
-    },
-    omitRepos: true,
-  },
+  aisdlc: aisdlcScope,
+  'rfe-journey': { ...aisdlcScope, omitTimeRange: true },
   'system-fullsend': {
     configKeys: [],
     build: () => ({}),
@@ -133,9 +136,11 @@ export function buildBody(
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {}
 
+  if (dashboard.type === 'station-usage' || dashboard.type === 'rfe-journey') {
+    body.team_id = dashboard.owner_id
+  }
   if (dashboard.type === 'station-usage') {
     body.station = scope?.station || 'all'
-    body.team_id = dashboard.owner_id
   }
   if (dashboard.type === 'system-fullsend') {
     return { systems: scope?.systems || 'all', org: scope?.org || 'all' }
@@ -163,18 +168,20 @@ export function buildBody(
     body.name = active.map(r => r.name)
   }
 
-  const now = new Date()
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  if (dashboard.type !== 'rfe-journey') {
+    const now = new Date()
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
 
-  if (timeRange === 'custom') {
-    if (customFrom) body.from = Math.floor(new Date(customFrom + 'T00:00:00Z').getTime() / 1000)
-    if (customTo) body.to = Math.floor(new Date(customTo + 'T00:00:00Z').getTime() / 1000)
-  } else {
-    const days = timeRange === 'days60' ? 60 : timeRange === 'days90' ? 90 : 30
-    const from = new Date(today)
-    from.setUTCDate(from.getUTCDate() - days)
-    body.from = Math.floor(from.getTime() / 1000)
-    body.to = Math.floor(today.getTime() / 1000)
+    if (timeRange === 'custom') {
+      if (customFrom) body.from = Math.floor(new Date(customFrom + 'T00:00:00Z').getTime() / 1000)
+      if (customTo) body.to = Math.floor(new Date(customTo + 'T00:00:00Z').getTime() / 1000)
+    } else {
+      const days = timeRange === 'days60' ? 60 : timeRange === 'days90' ? 90 : 30
+      const from = new Date(today)
+      from.setUTCDate(from.getUTCDate() - days)
+      body.from = Math.floor(from.getTime() / 1000)
+      body.to = Math.floor(today.getTime() / 1000)
+    }
   }
 
   if (dashboard.connection_id) body.connectionid = dashboard.connection_id

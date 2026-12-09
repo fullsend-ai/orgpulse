@@ -645,6 +645,18 @@ Table showing every strategy with its linked source RFE:
 
 ---
 
+### RFE Journey
+
+The RFE Journey dashboard shows recorded evidence for RFEs and their linked Strategies, from RFE assessment through Strategy, sign-off, Epic and test plan.
+
+Use the ticket search, RFEs and Strategies tabs, and stage filter to narrow the table. Select a ticket to see its linked evidence and available reports. RFEs and Strategies are separate ticket rows, so a linked pair appears twice in the All view.
+
+The **Now** column summarizes the furthest recorded evidence. Epic and test plan are separate branches; “only” means no evidence was found for the other branch in the available data. Recorded evidence does not necessarily mean a run succeeded.
+
+The dashboard uses the team's configured RFE and Strategy Jira projects and station IDs. A personal Jira connection supplies current Jira evidence when available.
+
+---
+
 ## Troubleshooting
 
 <details>

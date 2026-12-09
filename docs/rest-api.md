@@ -658,7 +658,7 @@ Cascades to blueprint IDs and diagrams. Response `204`.
 
 ### Dashboard request parameters
 
-The dashboard frontend POSTs a standardized body to each diagram's `endpoint`: `owner` and `name` (selected repos; not sent for dashboard types that don't use repos, such as `aisdlc`), `projects` (issue dashboards), `from` and `to` (unix seconds), and, when set on the dashboard, `connectionid` and `jiraproject`. Two sources of extra parameters are added to that body. They never override a standard key.
+The dashboard frontend POSTs a standardized body to each diagram's `endpoint`: `owner` and `name` (selected repos; not sent for dashboard types that don't use repos, such as `aisdlc` and `rfe-journey`), `projects` (issue dashboards), `from` and `to` (unix seconds; not sent for `rfe-journey`), and, when set on the dashboard, `connectionid` and `jiraproject`. Two sources of extra parameters are added to that body. They never override a standard key.
 
 1. **Dashboard-type parameters.** These are hardcoded per dashboard type in the frontend (`DASHBOARD_TYPE_PARAMS` in `web/patternfly/src/charts/diagramRequest.ts`). They are built from team config entries, for the team the dashboard is attached to. All listed config entries are mandatory.
 
@@ -668,10 +668,34 @@ The dashboard frontend POSTs a standardized body to each diagram's `endpoint`: `
    | `aisdlc` | `strat_jira_project` (comma-separated keys) | `strat_jira_projects: ["<key>", …]` |
    | `aisdlc` | `rfe_station_id` (comma-separated ids) | `rfe_station_ids: ["<id>", …]` |
    | `aisdlc` | `strategy_station_id` (comma-separated ids) | `strategy_station_ids: ["<id>", …]` |
+   | `rfe-journey` | `rfe_jira_project` (comma-separated keys) | `rfe_jira_projects: ["<key>", …]` |
+   | `rfe-journey` | `strat_jira_project` (comma-separated keys) | `strat_jira_projects: ["<key>", …]` |
+   | `rfe-journey` | `rfe_station_id` (comma-separated ids) | `rfe_station_ids: ["<id>", …]` |
+   | `rfe-journey` | `strategy_station_id` (comma-separated ids) | `strategy_station_ids: ["<id>", …]` |
 
    `aisdlc` dashboards also don't use the team's repos: they send no `owner`/`name` and show no repository filter (`omitRepos` in the same definition).
 
-   If an entry has no value, the dashboard shows a warning naming the missing keys. The diagrams still load, without that parameter, and the workflows fall back to their own defaults. Dashboards of other types don't load team config for this.
+   `rfe-journey` dashboards use the same four team config entries and also send no `owner`/`name`. They are not time-ranged, so they send no `from`/`to` (`omitTimeRange`). They additionally send `team_id`, the ID of the team that owns the dashboard.
+
+   **RFE Journey team scope.** The `rfe-journey` dashboard template has a single diagram on `/workflows/production/aisdlcrfejourney`. Its requests (and those of the companion workflows `aisdlcrfejourneyassessments`, `aisdlcrfejourneyjira` and `aisdlcrfejourneyepicjira`) require access to the selected team and are authorized against its configuration, not against repositories. Anonymous requests are rejected with `401`. The ingested data returned is selected by the configured projects and stations across all DevLake connections; team access alone does not establish ownership of those source records. A non-admin caller is allowed only when all of the following hold; otherwise the request is rejected with `403`:
+
+   - The body has `team_id`, the ID of a team the caller can read that owns an `rfe-journey` dashboard.
+   - The team has a dashboard with `dashboard_id` `rfe-journey` whose diagrams include the `aisdlcrfejourney` endpoint.
+   - `rfe_jira_projects`, `strat_jira_projects`, `rfe_station_ids` and `strategy_station_ids` each contain exactly the values in the team's `rfe_jira_project`, `strat_jira_project`, `rfe_station_id` and `strategy_station_id` config entries (order and duplicates are ignored). An empty team config entry never matches, so all four entries must be set.
+
+   These four list parameters are scope fields, not caller-chosen filters. Send them in the JSON body only: a request that also supplies any of them as a URL query parameter is rejected with `400`, as is any body or query key that differs from a canonical scope name only by case. `team_id` may also be given as a query parameter, but must then match the body value. The workflow name is matched ignoring case, so case variants of these workflow names are subject to the same checks. Names that differ by `-` or `_` are different workflows and do not receive this policy. The Jira workflows continue to use only the caller's own personal Jira connection. Administrators are not subject to these checks.
+
+   The follow-up workflows take extra parameters in addition to the scope above:
+
+   | Workflow | Extra request parameters |
+   |---|---|
+   | `aisdlcrfejourneyassessments` | `item_connection_id` (numeric string), `item_id`, `item_source_instance`, and optional `after_observation` (id of the last assessment already received). Returns one page of up to 50 assessments and `next`, the cursor for the following page (`null` on the last page). |
+   | `aisdlcrfejourneyjira` | `issue_keys`: up to 50 RFE or Strategy keys within the configured projects. |
+   | `aisdlcrfejourneyepicjira` | `issue_keys`: up to 50 Epic keys recorded for Strategies in the configured Strategy projects. |
+
+   The two Jira workflows use the caller's personal Jira connection. Their response `data` has `issues`, `complete` (true only when Jira confirmed that `issues` is the full result) and `unavailable` (true when no personal Jira connection is configured or Jira rejected the request). Treat `unavailable: true` or `complete: false` as unknown Jira state, not as evidence that an issue or label is absent.
+
+   If an entry has no value, the dashboard shows a warning naming the missing keys. The diagrams still load, without that parameter, and the workflows fall back to their own defaults. The exception is `rfe-journey`: its diagrams do not load until all four entries are set. Dashboards of other types don't load team config for this.
 2. **Dashboard request parameters.** A dashboard definition's optional `config.params` object is added to every diagram request. For example, `{"params": {"include_archived": false}}` sends `include_archived: false` to each metric endpoint. Standard request fields, such as the product ID of a `product-dashboard` or the organization ID of an `org-dashboard`, cannot be overridden.
 3. **Diagram parameters.** A diagram's optional `params` object is added to that diagram's request only. For example, `{"view": "criteria"}` selects a view of a multi-view workflow. If a diagram parameter has the same name as a dashboard request or dashboard-type parameter, the diagram parameter wins.
 

@@ -47,6 +47,12 @@ linters:
       check-exported: true
   exclusions:
     generated: lax
+    rules:
+      # These files use existing AISDLC keys and Jira labels containing "strat".
+      - path: 'internal/server/(metric_scope|rfe_journey_scope_test|workflow_jira_test)\.go'
+        linters:
+          - misspell
+        text: '`strat` is a misspelling of `start`'
     presets:
       - comments
       - common-false-positives

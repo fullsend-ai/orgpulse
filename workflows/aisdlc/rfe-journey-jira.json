@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "workflow": {
+    "name": "aisdlcrfejourneyjira",
+    "description": "Look up current Jira evidence for selected RFE and Strategy keys in the team scope.",
+    "input_script": "function list(name) { var values = input[name]; if (!Array.isArray(values) || !values.length || values.some(function(v) { return typeof v !== 'string' || !v.trim() || v !== v.trim(); })) throw new Error('Missing or invalid ' + name); return values; }\nvar projects = list('rfe_jira_projects').concat(list('strat_jira_projects')).map(function(v) { return v.toUpperCase(); }); var keys = input.issue_keys; if (!Array.isArray(keys) || !keys.length || keys.length > 50) throw new Error('Invalid issue keys');\nkeys = keys.map(function(key) { if (typeof key !== 'string' || !/^[A-Z][A-Z0-9_]*-[0-9]+$/i.test(key) || projects.indexOf(key.slice(0, key.lastIndexOf('-')).toUpperCase()) < 0) throw new Error('Issue outside configured projects'); return key.toUpperCase(); });\n({issue_keys: keys})",
+    "pull_data_script": "var result = jira.searchComplete('key in (' + input.issue_keys.join(',') + ')'); context.jira = result;",
+    "output_script": "var response = context.jira || {}; var requested = input.issue_keys; var issues = Array.isArray(response.issues) ? response.issues.filter(function(issue) { return issue && requested.indexOf(String(issue.key || '').toUpperCase()) >= 0; }).map(function(issue) { var fields = issue.fields || {}; return {key: issue.key, self: issue.self || null, status: fields.status && fields.status.name || null, updated: fields.updated || null, labels: Array.isArray(fields.labels) ? fields.labels : null}; }) : []; ({type: 'rfe-jira-evidence', data: {issues: issues, complete: response.complete === true, unavailable: !!response.error}})",
+    "test_input": "{\"rfe_jira_projects\":[\"EXAMPLE\"],\"strat_jira_projects\":[\"PLAN\"],\"issue_keys\":[\"EXAMPLE-1\"]}",
+    "queries": [],
+    "tests": []
+  },
+  "stored_procedures": [],
+  "json_schemas": [],
+  "versions": []
+}

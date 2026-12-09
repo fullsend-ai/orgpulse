@@ -24,33 +24,88 @@ export interface JourneyRunHistory {
   ordering: 'single' | 'chronological' | 'unknown'
 }
 
-export function journeyLabelSummary(labels: readonly (readonly string[] | null)[], label: string, name: string): string {
-  if (labels.length === 0) return 'No linked Strategy'
-  const known = labels.filter(value => value !== null).length
-  const recorded = labels.filter(value => value?.includes(label)).length
-  if (recorded === labels.length) return 'Recorded in Jira'
-  if (known !== labels.length) return 'Jira evidence unavailable for some Strategies'
-  if (recorded > 0) return 'Mixed across Strategies'
-  return `${name} label not present`
-}
-
 const testPlanLabels = new Set(['test-plan-auto-created', 'test-plan-auto-revised', 'test-plan-rubric-pass', 'test-plan-needs-attention'])
+const signOffLabel = 'strat-creator-human-sign-off'
 
 export function hasTestPlanLabel(labels: readonly string[]): boolean {
   return labels.some(label => testPlanLabels.has(label))
 }
 
-export function testPlanLabelSummary(labels: readonly (readonly string[] | null)[]): string {
-  return journeyLabelSummary(labels.map(value => value === null ? null : hasTestPlanLabel(value) ? ['recorded'] : []), 'recorded', 'Test-plan')
+/** How the Jira check for one Strategy ended; only 'checked' means the issue can be trusted. */
+export type JiraEvidenceState = 'loading' | 'failed' | 'unsupported' | 'checked'
+
+export interface StrategyJiraEvidence {
+  /** null when Jira returned no usable labels for this Strategy. */
+  labels: readonly string[] | null
+  state: JiraEvidenceState
 }
 
-export function lifecycleHover(labels: readonly (readonly string[] | null)[], stage: 'Sign-off' | 'Test plan'): string {
-  if (!labels.length) return 'Not checked: no linked Strategy'
-  const summary = stage === 'Sign-off' ? journeyLabelSummary(labels, 'strat-creator-human-sign-off', 'Sign-off') : testPlanLabelSummary(labels)
-  if (summary === 'Recorded in Jira') return summary
-  if (summary === 'Mixed across Strategies') return 'Mixed across linked Strategies'
-  if (summary === 'Jira evidence unavailable for some Strategies') return 'Jira evidence unavailable'
-  return 'Not observed in Jira'
+export type LifecycleStage = 'Sign-off' | 'Test plan'
+export type LifecycleStatus = 'no-link' | 'loading' | 'failed' | 'unsupported' | 'unavailable' | 'recorded' | 'mixed' | 'absent'
+
+/** One state per stage, shared by the table marker, its popup and the details panel. */
+export function lifecycleStatus(stage: LifecycleStage, evidence: readonly StrategyJiraEvidence[]): LifecycleStatus {
+  if (evidence.length === 0) return 'no-link'
+  const recorded = (labels: readonly string[]) => stage === 'Sign-off' ? labels.includes(signOffLabel) : hasTestPlanLabel(labels)
+  const unknown = evidence.filter(entry => entry.labels === null)
+  if (unknown.length > 0) {
+    for (const state of ['loading', 'failed', 'unsupported'] as const) {
+      if (unknown.some(entry => entry.state === state)) return state
+    }
+    return 'unavailable'
+  }
+  const count = evidence.filter(entry => recorded(entry.labels!)).length
+  if (count === evidence.length) return 'recorded'
+  return count > 0 ? 'mixed' : 'absent'
+}
+
+export function lifecycleText(status: LifecycleStatus, stage: LifecycleStage): string {
+  switch (status) {
+    case 'no-link': return 'Jira not checked: no linked Strategy'
+    case 'loading': return 'Checking Jira…'
+    case 'failed': return 'Jira check failed. Use Retry Jira check above; this is unknown, not missing.'
+    case 'unsupported': return 'Jira check not available for this ticket'
+    case 'unavailable': return 'Jira did not return the linked Strategy'
+    case 'recorded': return 'Recorded in Jira'
+    case 'mixed': return 'Mixed across linked Strategies'
+    default: return stage === 'Sign-off' ? 'Sign-off label not found in Jira' : 'No test-plan label found in Jira'
+  }
+}
+
+/** Text for a Strategy's own Jira record, never presenting an unchecked Jira as absence. */
+export function strategyJiraText(found: boolean, state: JiraEvidenceState): string {
+  if (found) return 'Recorded in Jira'
+  switch (state) {
+    case 'loading': return 'Checking Jira…'
+    case 'failed': return 'Strategy recorded. Jira check failed; use Retry Jira check above'
+    case 'unsupported': return 'Strategy recorded. Jira check not available for this ticket'
+    default: return 'Strategy recorded. Jira did not return it'
+  }
+}
+
+/** Verdicts are shown exactly as recorded; no value is promoted to a latest outcome. */
+export function assessmentVerdictText(verdict: string | null | undefined): string {
+  return verdict && verdict.trim() ? verdict.trim() : 'Verdict not recorded'
+}
+
+/** Whole seconds are rounded once, so 119.6 s reads 2m 0s rather than 1m 0s. */
+export function formatBatchDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}
+
+export function normalizeProjects(projects: readonly string[]): string[] {
+  return projects.map(project => project.trim().toUpperCase())
+}
+
+export interface JiraIssueLike { key: string }
+
+/** A completed batch replaces the earlier result for its keys, including issues Jira no longer returns. */
+export function replaceCompletedIssues<T extends JiraIssueLike>(previous: readonly T[], next: readonly T[], completedKeys: readonly string[]): T[] {
+  const replaced = new Set(completedKeys.map(key => key.toUpperCase()))
+  const merged = new Map(previous.filter(issue => !replaced.has(issue.key.toUpperCase())).map(issue => [issue.key.toUpperCase(), issue] as const))
+  for (const issue of next) merged.set(issue.key.toUpperCase(), issue)
+  return [...merged.values()]
 }
 
 export function journeyCurrentStage(hasAssessment: boolean, labels: readonly (readonly string[] | null)[]): 'signed' | 'strategy' | 'rfe' | 'unknown' {
@@ -235,11 +290,13 @@ export function journeyItems(
   links: readonly JourneyLinkRow[], rfeProjects: readonly string[], strategyProjects: readonly string[], epics: readonly JourneyEpicRow[] = [], assessmentCounts: readonly JourneyAssessmentCount[] = [],
 ): JourneyItem[] {
   const entries = new Map<string, JourneyItem>()
+  const rfeKeys = normalizeProjects(rfeProjects)
+  const strategyKeys = normalizeProjects(strategyProjects)
   for (const row of items) {
-    const project = row.item_key.split('-', 1)[0]
+    const project = row.item_key.split('-', 1)[0].toUpperCase()
     const kinds: Array<'rfe' | 'strategy'> = []
-    if (rfeProjects.includes(project)) kinds.push('rfe')
-    if (strategyProjects.includes(project)) kinds.push('strategy')
+    if (rfeKeys.includes(project)) kinds.push('rfe')
+    if (strategyKeys.includes(project)) kinds.push('strategy')
     for (const kind of kinds) {
       const identity = itemIdentity(row.connection_id, row.source_instance, row.work_item_id)
       entries.set(JSON.stringify([identity, kind]), { identity, key: row.item_key, connectionId: String(row.connection_id), workItemId: row.work_item_id, kind, sourceInstance: row.source_instance, devlakeStatus: row.devlake_status || null, observations: [], assessmentCount: 0, assessmentPassCount: 0, assessmentReportCount: null, strategies: [], epics: [] })

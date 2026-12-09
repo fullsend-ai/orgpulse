@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { compareJourneyEvidenceOrder, groupJourneyEpics, journeyActivity, journeyCurrentStage, journeyEvidenceStage, journeyItems, journeyLabelSummary, journeyMarkerVisual, journeyRunHistory, lifecycleHover, testPlanLabelSummary } from '../../web/patternfly/src/charts/rfeJourneyModel.ts'
+import { assessmentVerdictText, compareJourneyEvidenceOrder, formatBatchDuration, groupJourneyEpics, journeyActivity, journeyCurrentStage, journeyEvidenceStage, journeyItems, journeyMarkerVisual, journeyRunHistory, lifecycleStatus, lifecycleText, replaceCompletedIssues, strategyJiraText } from '../../web/patternfly/src/charts/rfeJourneyModel.ts'
 
 test('stage and marker states stay consistent for linked, absent and unavailable Jira evidence', () => {
   const signed = journeyCurrentStage(true, [['strat-creator-human-sign-off']])
@@ -19,21 +19,60 @@ test('stage and marker states stay consistent for linked, absent and unavailable
   assert.equal(journeyMarkerVisual('rfe', 'Epic', true, signed), 'linked')
 })
 
-test('Jira lifecycle hover text distinguishes observed, absent, mixed and unavailable evidence', () => {
-  assert.equal(lifecycleHover([['strat-creator-human-sign-off']], 'Sign-off'), 'Recorded in Jira')
-  assert.equal(lifecycleHover([['test-plan-rubric-pass']], 'Test plan'), 'Recorded in Jira')
-  assert.equal(lifecycleHover([[]], 'Sign-off'), 'Not observed in Jira')
-  assert.equal(lifecycleHover([null], 'Test plan'), 'Jira evidence unavailable')
-  assert.equal(lifecycleHover([['test-plan-auto-created'], []], 'Test plan'), 'Mixed across linked Strategies')
-  assert.equal(lifecycleHover([], 'Sign-off'), 'Not checked: no linked Strategy')
+const checked = labels => ({ labels, state: 'checked' })
+
+test('Jira lifecycle status distinguishes observed, absent, mixed, failed and unsupported evidence', () => {
+  assert.equal(lifecycleStatus('Sign-off', [checked(['strat-creator-human-sign-off'])]), 'recorded')
+  assert.equal(lifecycleStatus('Test plan', [checked(['test-plan-rubric-pass'])]), 'recorded')
+  assert.equal(lifecycleStatus('Sign-off', [checked([])]), 'absent')
+  assert.equal(lifecycleStatus('Test plan', [checked(['test-plan-auto-created']), checked([])]), 'mixed')
+  assert.equal(lifecycleStatus('Sign-off', []), 'no-link')
+  assert.equal(lifecycleStatus('Test plan', [{ labels: null, state: 'checked' }]), 'unavailable')
+  assert.equal(lifecycleStatus('Test plan', [{ labels: null, state: 'failed' }]), 'failed')
+  assert.equal(lifecycleStatus('Test plan', [{ labels: null, state: 'unsupported' }]), 'unsupported')
+  assert.equal(lifecycleStatus('Sign-off', [checked(['strat-creator-human-sign-off']), { labels: null, state: 'loading' }]), 'loading')
+  assert.equal(lifecycleStatus('Sign-off', [{ labels: null, state: 'failed' }, { labels: null, state: 'unsupported' }]), 'failed')
+})
+
+test('lifecycle text never presents a failed or unsupported check as absent evidence', () => {
+  for (const status of ['failed', 'unsupported', 'unavailable', 'loading', 'no-link']) {
+    assert.doesNotMatch(lifecycleText(status, 'Sign-off'), /not found|No test-plan label/)
+  }
+  assert.match(lifecycleText('failed', 'Test plan'), /Retry Jira check/)
+  assert.equal(lifecycleText('absent', 'Sign-off'), 'Sign-off label not found in Jira')
+  assert.equal(lifecycleText('absent', 'Test plan'), 'No test-plan label found in Jira')
+  assert.doesNotMatch(strategyJiraText(false, 'checked'), /DevLake/)
+  assert.match(strategyJiraText(false, 'failed'), /Retry Jira check/)
+  assert.match(strategyJiraText(false, 'unsupported'), /not available/)
+  assert.equal(strategyJiraText(true, 'failed'), 'Recorded in Jira')
 })
 
 test('test-plan Jira evidence follows the AI-First lifecycle labels', () => {
   for (const label of ['test-plan-auto-created', 'test-plan-auto-revised', 'test-plan-rubric-pass', 'test-plan-needs-attention']) {
-    assert.equal(testPlanLabelSummary([[label]]), 'Recorded in Jira')
+    assert.equal(lifecycleStatus('Test plan', [checked([label])]), 'recorded')
   }
-  assert.equal(testPlanLabelSummary([[]]), 'Test-plan label not present')
-  assert.equal(testPlanLabelSummary([null]), 'Jira evidence unavailable for some Strategies')
+  assert.equal(lifecycleStatus('Test plan', [checked(['unrelated'])]), 'absent')
+})
+
+test('a completed retry replaces results for retried keys and keeps other batches', () => {
+  const previous = [{ key: 'PLAN-1', status: 'Old' }, { key: 'PLAN-2', status: 'Gone' }, { key: 'PLAN-9', status: 'Other batch' }]
+  const merged = replaceCompletedIssues(previous, [{ key: 'plan-1', status: 'New' }], ['PLAN-1', 'plan-2'])
+  assert.deepEqual(merged.map(issue => [issue.key, issue.status]), [['PLAN-9', 'Other batch'], ['plan-1', 'New']])
+  assert.deepEqual(replaceCompletedIssues(previous, [], []), previous)
+})
+
+test('batch duration rounds whole seconds once and project keys match case-insensitively', () => {
+  assert.equal(formatBatchDuration(119600), '2m 0s')
+  assert.equal(formatBatchDuration(60000), '1m 0s')
+  assert.equal(formatBatchDuration(59499), '0m 59s')
+  assert.equal(assessmentVerdictText('FAIL '), 'FAIL')
+  assert.equal(assessmentVerdictText(null), 'Verdict not recorded')
+  const items = [
+    { connection_id: 1, source_instance: 'jira.example', work_item_id: 'a', item_key: 'req-1' },
+    { connection_id: 1, source_instance: 'jira.example', work_item_id: 'b', item_key: 'PLAN-2' },
+  ]
+  const entries = journeyItems(items, [], [], ['Req'], ['plan'])
+  assert.deepEqual(entries.map(item => item.kind).sort(), ['rfe', 'strategy'])
 })
 
 test('activity uses comparable producer times and rejects timezone-free values', () => {
@@ -106,16 +145,6 @@ const record = (overrides = {}) => ({
   executionId: 'run-1', observationId: 'revision-1', producerStatus: 'Refined',
   recommendation: 'revise', reportUrl: 'https://example.test/report',
   producerTime: '2026-01-01T10:00:00Z', ...overrides,
-})
-
-test('Jira label summaries distinguish unavailable, mixed and absent evidence', () => {
-  const label = 'example-label'
-  assert.equal(journeyLabelSummary([], label, 'Example'), 'No linked Strategy')
-  assert.equal(journeyLabelSummary([null], label, 'Example'), 'Jira evidence unavailable for some Strategies')
-  assert.equal(journeyLabelSummary([[label], null], label, 'Example'), 'Jira evidence unavailable for some Strategies')
-  assert.equal(journeyLabelSummary([[label], []], label, 'Example'), 'Mixed across Strategies')
-  assert.equal(journeyLabelSummary([[]], label, 'Example'), 'Example label not present')
-  assert.equal(journeyLabelSummary([[label]], label, 'Example'), 'Recorded in Jira')
 })
 
 test('joins links and evidence only within the same connection and Jira instance', () => {

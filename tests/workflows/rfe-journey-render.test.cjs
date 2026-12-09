@@ -29,7 +29,9 @@ test('journey displays scoped records and keeps missing stages unknown', () => {
   assert.match(html, /RFE: 1 assessment recorded/)
   assert.match(html, /aria-label="About Now" aria-expanded="false"/)
   assert.doesNotMatch(html, /Latest verdict|Jira status|Last activity|<th>Runs<\/th>/)
-  assert.match(html, /Sign-off: Not checked: no linked Strategy/)
+  assert.match(html, /Sign-off: Jira not checked: no linked Strategy/)
+  assert.match(html, /aria-label="Open details for REQ-42"/)
+  assert.doesNotMatch(html, /DevLake/)
   assert.doesNotMatch(html, /snapshot/i)
 
   const linkedData = {
@@ -75,4 +77,43 @@ test('empty states distinguish no data from filters and use live regions', () =>
   assert.match(html, /<div role="status" aria-live="polite" aria-atomic="true" class="rfe-journey__empty">No tickets recorded yet\.<\/div>/)
   assert.match(html, /<span role="status" aria-live="polite" aria-atomic="true">0 of 0 matching tickets loaded<\/span>/)
   assert.doesNotMatch(html, /No matching tickets/)
+})
+
+function loadJourney() {
+  const built = esbuild.buildSync({
+    entryPoints: [path.join(root, 'web/patternfly/src/charts/RFEJourney.tsx')],
+    bundle: true, write: false, platform: 'node', format: 'cjs',
+    external: ['react', 'react-dom'], loader: { '.css': 'empty' },
+  })
+  const result = { exports: {} }
+  new Function('module', 'exports', 'require', built.outputFiles[0].text)(result, result.exports, frontendRequire)
+  return result.exports
+}
+
+test('recorded assessment verdicts show without report links and are not ranked', () => {
+  const { AssessmentItems } = loadJourney()
+  const rows = [
+    { observation_id: 'a', raw_verdict: 'FAIL', report_url: null },
+    { observation_id: 'b', raw_verdict: 'UNKNOWN', report_url: 'https://gitlab.example/report/b' },
+    { observation_id: 'c', raw_verdict: null, report_url: 'http://insecure.example/report' },
+  ]
+  const html = renderToStaticMarkup(React.createElement(AssessmentItems, { rows }))
+  assert.match(html, /Assessment 1: FAIL<\/li>/)
+  assert.match(html, /Assessment 2: UNKNOWN.*href="https:\/\/gitlab\.example\/report\/b"/)
+  assert.match(html, /Assessment 3: Verdict not recorded<\/li>/)
+  assert.doesNotMatch(html, /insecure\.example|[Ll]atest/)
+  assert.equal((html.match(/tabindex="-1"/g) || []).length, 3)
+})
+
+test('a Strategy without a linked RFE says so and failed Jira checks are never shown as absent', () => {
+  const { default: RFEJourney } = loadJourney()
+  const data = {
+    rfeProjects: ['REQ'], strategyProjects: ['plan'], links: [], epics: [], assessmentCounts: [], observations: [],
+    items: [{ connection_id: 1, source_instance: 'jira.example', work_item_id: 's', item_key: 'PLAN-7' }],
+  }
+  const html = renderToStaticMarkup(React.createElement(RFEJourney, { data }))
+  assert.match(html, /RFE: No linked RFE recorded/)
+  assert.match(html, /Strategy: Strategy recorded\. Jira check not available for this ticket/)
+  assert.match(html, /Sign-off: Jira check not available for this ticket/)
+  assert.doesNotMatch(html, /label not found|No test-plan label|DevLake/)
 })

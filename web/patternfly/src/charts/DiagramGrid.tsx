@@ -607,7 +607,7 @@ export default function DiagramGrid({
   useEffect(() => {
     if (!expandedId) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && deepLink === null) setExpandedId(null)
+      if (e.key === 'Escape' && !e.defaultPrevented && deepLink === null) setExpandedId(null)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

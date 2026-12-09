@@ -39,7 +39,7 @@ func TestRFEJourneyTeamScope(t *testing.T) {
 	}{
 		{"own team", "a", "a", "OWN-a", nil},
 		{"shared project for second team", "b", "b", "OWN-b", nil},
-		{"team without grant", "a", "b", "OWN-b", nil},
+		{"team without grant", "a", "b", "OWN-b", errMetricDenied},
 		{"widened project", "a", "a", "OWN-b", errMetricDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,10 +53,13 @@ func TestRFEJourneyTeamScope(t *testing.T) {
 	grantCtx := withGrant(ctx, authz.Grant{Teams: map[string]struct{}{"a": {}}})
 	noGrantCtx := withGrant(ctx, authz.Grant{})
 	for _, name := range []string{"aisdlcrfejourney", "AisdlcRfeJourney", "AISDLCRFEJOURNEYJIRA", "AisdlcRfeJourneyAssessments", "aisdlcrfejourneyEPICJIRA"} {
-		if err := authorizeMetricRaw(noGrantCtx, az, ident, makeBody("b", "OWN-b"), nil, name); err != nil {
-			t.Fatalf("%s without team grant: %v", name, err)
+		if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("a", "OWN-a"), nil, name); err != nil {
+			t.Fatalf("%s with team grant: %v", name, err)
 		}
-		if err := authorizeMetricRaw(noGrantCtx, az, ident, makeBody("b", "OWN-a"), nil, name); !errors.Is(err, errMetricDenied) {
+		if err := authorizeMetricRaw(noGrantCtx, az, ident, makeBody("b", "OWN-b"), nil, name); !errors.Is(err, errMetricDenied) {
+			t.Fatalf("%s without team grant accepted: %v", name, err)
+		}
+		if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("a", "OWN-b"), nil, name); !errors.Is(err, errMetricDenied) {
 			t.Fatalf("%s widened scope accepted: %v", name, err)
 		}
 		if err := authorizeMetricRaw(noGrantCtx, az, Identity{}, makeBody("b", "OWN-b"), nil, name); !errors.Is(err, errUnauthenticated) {
@@ -81,6 +84,9 @@ func TestRFEJourneyTeamScope(t *testing.T) {
 	if err := authorizeMetricInput(grantCtx, az, ident, stagedInput, "aisdlcrfejourney"); err != nil {
 		t.Fatalf("staging workflow with authorized team: %v", err)
 	}
+	if err := authorizeMetricInput(noGrantCtx, az, ident, stagedInput, "aisdlcrfejourney"); !errors.Is(err, errMetricDenied) {
+		t.Fatalf("staging workflow without team access accepted: %v", err)
+	}
 	stagedInput["rfe_jira_projects"] = []any{"OWN-b", "SHARED"}
 	if err := authorizeMetricInput(grantCtx, az, ident, stagedInput, "aisdlcrfejourney"); !errors.Is(err, errMetricDenied) {
 		t.Fatalf("staging workflow widened scope: %v", err)
@@ -88,20 +94,20 @@ func TestRFEJourneyTeamScope(t *testing.T) {
 	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("a", "OWN-a"), nil, "aisdlcrfejourneyassessments"); err != nil {
 		t.Fatalf("assessment workflow with authorized team: %v", err)
 	}
-	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("b", "OWN-b"), nil, "aisdlcrfejourneyassessments"); err != nil {
-		t.Fatalf("assessment workflow for team without grant: %v", err)
+	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("b", "OWN-b"), nil, "aisdlcrfejourneyassessments"); !errors.Is(err, errMetricDenied) {
+		t.Fatalf("assessment workflow for team without grant accepted: %v", err)
 	}
 	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("a", "OWN-a"), nil, "aisdlcrfejourneyjira"); err != nil {
 		t.Fatalf("Jira workflow with authorized team: %v", err)
 	}
-	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("b", "OWN-b"), nil, "aisdlcrfejourneyjira"); err != nil {
-		t.Fatalf("Jira workflow for team without grant: %v", err)
+	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("b", "OWN-b"), nil, "aisdlcrfejourneyjira"); !errors.Is(err, errMetricDenied) {
+		t.Fatalf("Jira workflow for team without grant accepted: %v", err)
 	}
 	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("a", "OWN-a"), nil, "aisdlcrfejourneyepicjira"); err != nil {
 		t.Fatalf("Epic Jira workflow with authorized team: %v", err)
 	}
-	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("b", "OWN-b"), nil, "aisdlcrfejourneyepicjira"); err != nil {
-		t.Fatalf("Epic Jira workflow for team without grant: %v", err)
+	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("b", "OWN-b"), nil, "aisdlcrfejourneyepicjira"); !errors.Is(err, errMetricDenied) {
+		t.Fatalf("Epic Jira workflow for team without grant accepted: %v", err)
 	}
 	if err := authorizeMetricRaw(grantCtx, az, ident, makeBody("unknown", "OWN-a"), nil, "aisdlcrfejourney"); !errors.Is(err, errMetricDenied) {
 		t.Fatalf("team without RFE Journey dashboard accepted: %v", err)

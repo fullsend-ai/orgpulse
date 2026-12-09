@@ -506,6 +506,9 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		return nil
 	}
 	if isRFEJourneyWorkflow(workflowName) {
+		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
+			return errMetricDenied
+		}
 		return authorizeRFEJourney(ctx, az, query, workflowName)
 	}
 	switch workflowName {
@@ -550,10 +553,9 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 	return nil
 }
 
-// authorizeRFEJourney applies the shared-data policy: journey data is shared
-// across all authenticated users, so the caller needs no team grant. The
-// request must select exactly the projects and stations configured on the team
-// that owns an RFE Journey dashboard, and it cannot choose a different set.
+// authorizeRFEJourney verifies that the request selects exactly the projects
+// and stations configured on the team that owns an RFE Journey dashboard.
+// The caller's team access is checked before this function is called.
 func authorizeRFEJourney(ctx context.Context, az *Authorizer, query metricQuery, workflowName string) error {
 	if query.TeamID == "" {
 		return errMetricDenied

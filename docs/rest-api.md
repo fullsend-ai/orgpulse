@@ -677,13 +677,13 @@ The dashboard frontend POSTs a standardized body to each diagram's `endpoint`: `
 
    `rfe-journey` dashboards use the same four team config entries and also send no `owner`/`name`. They are not time-ranged, so they send no `from`/`to` (`omitTimeRange`). They additionally send `team_id`, the ID of the team that owns the dashboard.
 
-   **RFE Journey team scope.** The `rfe-journey` dashboard template has a single diagram on `/workflows/production/aisdlcrfejourney`. Its requests (and those of the companion workflows `aisdlcrfejourneyassessments`, `aisdlcrfejourneyjira` and `aisdlcrfejourneyepicjira`) are authorized against the team, not against repositories. A non-admin caller is allowed only when all of the following hold; otherwise the request is rejected with `403`:
+   **RFE Journey team scope.** The `rfe-journey` dashboard template has a single diagram on `/workflows/production/aisdlcrfejourney`. Its requests (and those of the companion workflows `aisdlcrfejourneyassessments`, `aisdlcrfejourneyjira` and `aisdlcrfejourneyepicjira`) are authorized against the team's configuration, not against repositories. Journey data is shared: any authenticated user may read it, whether or not they can read the team, and anonymous requests are rejected with `401`. The ingested data returned is selected only by the configured projects and stations, across all DevLake connections. A non-admin caller is allowed only when all of the following hold; otherwise the request is rejected with `403`:
 
-   - The body has `team_id` and the caller can read that team.
+   - The body has `team_id`, the ID of a team that owns an `rfe-journey` dashboard. The caller does not need access to that team.
    - The team has a dashboard with `dashboard_id` `rfe-journey` whose diagrams include the `aisdlcrfejourney` endpoint.
    - `rfe_jira_projects`, `strat_jira_projects`, `rfe_station_ids` and `strategy_station_ids` each contain exactly the values in the team's `rfe_jira_project`, `strat_jira_project`, `rfe_station_id` and `strategy_station_id` config entries (order and duplicates are ignored). An empty team config entry never matches, so all four entries must be set.
 
-   These four list parameters are scope fields, not caller-chosen filters. Send them in the JSON body only: a request that also supplies any of them as a URL query parameter is rejected with `400`, as is any body or query key that differs from a canonical scope name only by case. `team_id` may also be given as a query parameter, but must then match the body value. Administrators are not subject to these checks.
+   These four list parameters are scope fields, not caller-chosen filters. Send them in the JSON body only: a request that also supplies any of them as a URL query parameter is rejected with `400`, as is any body or query key that differs from a canonical scope name only by case. `team_id` may also be given as a query parameter, but must then match the body value. The workflow name is matched ignoring case and the `-` and `_` separators, so alternate spellings of these workflow names are subject to the same checks. The Jira workflows continue to use only the caller's own personal Jira connection. Administrators are not subject to these checks.
 
    The follow-up workflows take extra parameters in addition to the scope above:
 

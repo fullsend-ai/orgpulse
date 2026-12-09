@@ -70,8 +70,22 @@ func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, wor
 	return false, nil
 }
 
+// isRFEJourneyWorkflow reports whether name is one of the RFE Journey
+// workflows. The workflow store matches names case-insensitively, so the
+// comparison ignores case and the "-" and "_" separators; otherwise an
+// alternate spelling would be executed as the workflow while skipping its
+// authorization policy.
+func isRFEJourneyWorkflow(name string) bool {
+	canon := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(name))
+	switch canon {
+	case "aisdlcrfejourney", "aisdlcrfejourneyassessments", "aisdlcrfejourneyjira", "aisdlcrfejourneyepicjira":
+		return true
+	}
+	return false
+}
+
 func (a *Authorizer) allowsRFEJourneyWorkflow(ctx context.Context, teamID, workflowName string) (bool, error) {
-	if workflowName != "aisdlcrfejourney" && workflowName != "aisdlcrfejourneyassessments" && workflowName != "aisdlcrfejourneyjira" && workflowName != "aisdlcrfejourneyepicjira" {
+	if !isRFEJourneyWorkflow(workflowName) {
 		return false, nil
 	}
 	dashboards, err := a.store.ListDashboardRows(ctx, "team", teamID)

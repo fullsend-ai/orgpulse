@@ -440,7 +440,7 @@ func authorizeMetricRaw(ctx context.Context, az *Authorizer, ident Identity, bod
 	if err := checkScopeKeys(body); err != nil {
 		return err
 	}
-	if workflowName == "aisdlcrfejourney" || workflowName == "aisdlcrfejourneyassessments" || workflowName == "aisdlcrfejourneyjira" || workflowName == "aisdlcrfejourneyepicjira" {
+	if isRFEJourneyWorkflow(workflowName) {
 		for key := range values {
 			if nonCanonicalKey(key, metricScopeKeys) {
 				return errMetricBody
@@ -505,29 +505,10 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 	if grant.Bypass || grant.Operator {
 		return nil
 	}
+	if isRFEJourneyWorkflow(workflowName) {
+		return authorizeRFEJourney(ctx, az, query, workflowName)
+	}
 	switch workflowName {
-	case "aisdlcrfejourney", "aisdlcrfejourneyassessments", "aisdlcrfejourneyjira", "aisdlcrfejourneyepicjira":
-		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
-			return errMetricDenied
-		}
-		allowed, err := az.allowsRFEJourneyWorkflow(ctx, query.TeamID, workflowName)
-		if err != nil || !allowed {
-			if err != nil {
-				return err
-			}
-			return errMetricDenied
-		}
-		config, err := az.store.GetEntityConfigKV(ctx, "team", query.TeamID)
-		if err != nil {
-			return err
-		}
-		if !matchesConfiguredList(query.RFEProjects, config["rfe_jira_project"]) ||
-			!matchesConfiguredList(query.StrategyProjects, config["strat_jira_project"]) ||
-			!matchesConfiguredList(query.RFEStations, config["rfe_station_id"]) ||
-			!matchesConfiguredList(query.StrategyStations, config["strategy_station_id"]) {
-			return errMetricDenied
-		}
-		return nil
 	case "aisdlcstationcostsoverview", "aisdlcstationcostsbymodel", "aisdlcstationcostsruns", "aisdlcstationcostsovertime":
 		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
 			return errMetricDenied
@@ -564,6 +545,34 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		return err
 	}
 	if !idx.allows(grant, repos, query.Projects, query.jira()) {
+		return errMetricDenied
+	}
+	return nil
+}
+
+// authorizeRFEJourney applies the shared-data policy: journey data is shared
+// across all authenticated users, so the caller needs no team grant. The
+// request must select exactly the projects and stations configured on the team
+// that owns an RFE Journey dashboard, and it cannot choose a different set.
+func authorizeRFEJourney(ctx context.Context, az *Authorizer, query metricQuery, workflowName string) error {
+	if query.TeamID == "" {
+		return errMetricDenied
+	}
+	allowed, err := az.allowsRFEJourneyWorkflow(ctx, query.TeamID, workflowName)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return errMetricDenied
+	}
+	config, err := az.store.GetEntityConfigKV(ctx, "team", query.TeamID)
+	if err != nil {
+		return err
+	}
+	if !matchesConfiguredList(query.RFEProjects, config["rfe_jira_project"]) ||
+		!matchesConfiguredList(query.StrategyProjects, config["strat_jira_project"]) ||
+		!matchesConfiguredList(query.RFEStations, config["rfe_station_id"]) ||
+		!matchesConfiguredList(query.StrategyStations, config["strategy_station_id"]) {
 		return errMetricDenied
 	}
 	return nil

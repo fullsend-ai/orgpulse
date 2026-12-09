@@ -84,12 +84,14 @@ an object with an `error` string when no personal Jira token is configured or
 Jira rejects the request.
 
 `jira.searchComplete(jql)` requests the key, summary, status, updated time, labels,
-parent and issue type for the first page, using the same personal Jira connection.
-It returns `{issues, complete}` or `{error}`. `complete` is true only when Jira
-confirms that the returned page contains all results; an omitted pagination marker,
-missing issue list, or additional page leaves it false. It does not fetch additional
-pages. Callers must treat incomplete or failed searches as unknown, not as evidence
-that an issue or label is absent.
+parent and issue type, using the same personal Jira connection. It follows Jira
+continuation tokens for at most 10 requests and returns `{issues, complete}` or
+`{error}`. `complete` is true only when Jira confirms that the returned issues
+contain all results; an omitted pagination marker, a missing issue list, or a
+result that still has a continuation token after the request budget leaves it
+false. A failed later page returns `{error}`. `jira.search(jql)` is unchanged and
+fetches only the first page. Callers must treat incomplete or failed searches as
+unknown, not as evidence that an issue or label is absent.
 
 Production workflow requests forward a short-lived signed authenticated-user identity
 to the internal executor, so the same accessors are available through

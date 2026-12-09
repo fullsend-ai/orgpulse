@@ -309,3 +309,101 @@ func TestWorkflowJiraSearchCompleteReportsPagination(t *testing.T) {
 		})
 	}
 }
+
+func jiraPagingExecutor(t *testing.T, handler http.HandlerFunc) (*WorkflowExecutor, context.Context) {
+	t.Helper()
+	jira := httptest.NewServer(handler)
+	t.Cleanup(jira.Close)
+	store := database.NewMemStore()
+	ctx := withIdentity(context.Background(), Identity{Email: "person@example.com"})
+	if err := store.SetEntityConfigKeys(ctx, "user", "person@example.com", map[string]string{
+		"personal_jira_token": "jira-token", "personal_jira_endpoint": jira.URL, "personal_jira_username": "person@example.com",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec := NewWorkflowExecutor(nil, store)
+	exec.AllowPrivatePullJSON(true)
+	return exec, ctx
+}
+
+func TestJiraSearchCompleteFollowsContinuationTokens(t *testing.T) {
+	var tokens []string
+	exec, ctx := jiraPagingExecutor(t, func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		tokens = append(tokens, request.NextPageToken)
+		switch request.NextPageToken {
+		case "":
+			_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-1"}],"nextPageToken":"p2","isLast":false}`))
+		case "p2":
+			_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-2"}],"nextPageToken":"p3","isLast":false}`))
+		default:
+			_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-3"}],"isLast":true}`))
+		}
+	})
+	issues, complete, err := exec.jiraSearchAll(ctx, "project = OPS")
+	if err != nil || !complete || len(issues) != 3 || issues[2]["key"] != "OPS-3" {
+		t.Fatalf("issues=%v complete=%v err=%v", issues, complete, err)
+	}
+	if !slices.Equal(tokens, []string{"", "p2", "p3"}) {
+		t.Fatalf("tokens = %q", tokens)
+	}
+}
+
+func TestJiraSearchCompleteBoundsRequestBudget(t *testing.T) {
+	var requests atomic.Int32
+	exec, ctx := jiraPagingExecutor(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-1"}],"nextPageToken":"more","isLast":false}`))
+	})
+	issues, complete, err := exec.jiraSearchAll(ctx, "project = OPS")
+	if err != nil || complete || len(issues) != jiraSearchMaxPages {
+		t.Fatalf("issues=%d complete=%v err=%v", len(issues), complete, err)
+	}
+	if int(requests.Load()) != jiraSearchMaxPages {
+		t.Fatalf("requests = %d, want %d", requests.Load(), jiraSearchMaxPages)
+	}
+}
+
+func TestJiraSearchCompleteReportsLaterPageFailure(t *testing.T) {
+	exec, ctx := jiraPagingExecutor(t, func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			NextPageToken string `json:"nextPageToken"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		if request.NextPageToken != "" {
+			http.Error(w, "boom", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-1"}],"nextPageToken":"p2","isLast":false}`))
+	})
+	if _, complete, err := exec.jiraSearchAll(ctx, "project = OPS"); err == nil || complete {
+		t.Fatalf("complete=%v err=%v", complete, err)
+	}
+}
+
+func TestLegacyJiraSearchIgnoresContinuationTokens(t *testing.T) {
+	var requests atomic.Int32
+	exec, ctx := jiraPagingExecutor(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		var request map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := request["nextPageToken"]; ok {
+			t.Fatalf("legacy search sent a continuation token: %v", request)
+		}
+		if _, ok := request["fields"]; ok {
+			t.Fatalf("legacy search changed requested fields: %v", request)
+		}
+		_, _ = w.Write([]byte(`{"issues":[{"key":"OPS-1"}],"nextPageToken":"p2"}`))
+	})
+	issues, err := exec.jiraSearch(ctx, "project = OPS")
+	if err != nil || len(issues) != 1 || requests.Load() != 1 {
+		t.Fatalf("issues=%v requests=%d err=%v", issues, requests.Load(), err)
+	}
+}

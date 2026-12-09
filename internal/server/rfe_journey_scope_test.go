@@ -52,7 +52,7 @@ func TestRFEJourneyTeamScope(t *testing.T) {
 	}
 	grantCtx := withGrant(ctx, authz.Grant{Teams: map[string]struct{}{"a": {}}})
 	noGrantCtx := withGrant(ctx, authz.Grant{})
-	for _, name := range []string{"aisdlcrfejourney", "AisdlcRfeJourney", "AISDLCRFEJOURNEYJIRA", "aisdlc-rfe-journey-assessments", "aisdlc_rfe_journey_epic_jira"} {
+	for _, name := range []string{"aisdlcrfejourney", "AisdlcRfeJourney", "AISDLCRFEJOURNEYJIRA", "AisdlcRfeJourneyAssessments", "aisdlcrfejourneyEPICJIRA"} {
 		if err := authorizeMetricRaw(noGrantCtx, az, ident, makeBody("b", "OWN-b"), nil, name); err != nil {
 			t.Fatalf("%s without team grant: %v", name, err)
 		}
@@ -64,6 +64,14 @@ func TestRFEJourneyTeamScope(t *testing.T) {
 		}
 		if err := authorizeMetricRaw(noGrantCtx, az, ident, makeBody("b", "OWN-b"), url.Values{"rfe_jira_projects": {"OWN-a"}}, name); !errors.Is(err, errMetricBody) {
 			t.Fatalf("%s query override accepted: %v", name, err)
+		}
+	}
+	for _, name := range []string{"aisdlc-rfe-journey", "aisdlc_rfe_journey_jira", "aisdlc-rfe-journey-assessments"} {
+		if isRFEJourneyWorkflow(name) {
+			t.Fatalf("%s is a different workflow but matched the Journey policy", name)
+		}
+		if err := authorizeMetricRaw(noGrantCtx, az, ident, makeBody("b", "OWN-b"), nil, name); !errors.Is(err, errMetricDenied) {
+			t.Fatalf("%s received the Journey policy: %v", name, err)
 		}
 	}
 	var stagedInput map[string]any

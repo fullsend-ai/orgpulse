@@ -72,12 +72,12 @@ func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, wor
 
 // isRFEJourneyWorkflow reports whether name is one of the RFE Journey
 // workflows. The workflow store matches names case-insensitively, so the
-// comparison ignores case and the "-" and "_" separators; otherwise an
-// alternate spelling would be executed as the workflow while skipping its
-// authorization policy.
+// comparison ignores case; otherwise a case variant would be executed as the
+// workflow while skipping its authorization policy. "-" and "_" are part of the
+// stored name, so workflows that differ by those characters are different
+// workflows.
 func isRFEJourneyWorkflow(name string) bool {
-	canon := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(name))
-	switch canon {
+	switch strings.ToLower(name) {
 	case "aisdlcrfejourney", "aisdlcrfejourneyassessments", "aisdlcrfejourneyjira", "aisdlcrfejourneyepicjira":
 		return true
 	}

@@ -88,10 +88,10 @@ export function AppSidebar({
   teamNavigation.splice(aisdlcIndex >= 0 ? aisdlcIndex + 1 : teamNavigation.length, 0, ...stationCosts)
   const dashboardSections = [
     { label: 'Infrastructure', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'system' && !isFederated(dashboard)), groupsCollapsedByDefault: false },
-    { label: 'External Dashboards', dashboards: federatedDashboards, groupsCollapsedByDefault: true },
     { label: 'Organization', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'org' && !isFederated(dashboard)), groupsCollapsedByDefault: false },
     { label: 'Product', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'product' && !isFederated(dashboard)), groupsCollapsedByDefault: false },
     { label: 'Team Metrics', dashboards: teamNavigation, groupsCollapsedByDefault: false },
+    { label: 'External Dashboards', dashboards: federatedDashboards, groupsCollapsedByDefault: true },
   ]
   const visibleDashboards = dashboardSections.flatMap(section => section.dashboards)
   const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>({})

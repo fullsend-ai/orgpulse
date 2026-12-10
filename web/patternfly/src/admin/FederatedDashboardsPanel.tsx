@@ -215,7 +215,7 @@ export default function FederatedDashboardsPanel() {
         <button className="adm-btn adm-btn--primary" onClick={add}>+ Add Federated Dashboard</button>
       </div>
       {dashboards.length === 0 ? <div className="adm-empty">No federated dashboards configured.</div> : (
-        <div className="adm-table-scroll">
+        <div className="adm-table-scroll" role="region" aria-label="Federated dashboards" tabIndex={0}>
           <table className="adm-table">
             <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized Groups</th><th>Bearer Token</th><th>Actions</th></tr></thead>
             <tbody>

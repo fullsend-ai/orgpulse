@@ -215,22 +215,24 @@ export default function FederatedDashboardsPanel() {
         <button className="adm-btn adm-btn--primary" onClick={add}>+ Add Federated Dashboard</button>
       </div>
       {dashboards.length === 0 ? <div className="adm-empty">No federated dashboards configured.</div> : (
-        <table className="adm-table">
-          <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized Groups</th><th>Bearer Token</th><th>Actions</th></tr></thead>
-          <tbody>
-            {dashboards.map(dashboard => (
-              <tr key={dashboard.auto_id}>
-                <td>{dashboard.title}<br /><small>{dashboard.dashboard_id}</small></td>
-                <td>{dashboard.owner_type}/{dashboard.owner_id}</td>
-                <td>{dashboard.upstream_url || dashboard.legacy_target_id || 'Not configured'}</td>
-                <td>{dashboard.audience || '—'}</td>
-                <td>{dashboard.auth_groups?.join(', ') || 'All users'}</td>
-                <td>{dashboard.has_bearer_token ? 'Configured' : 'Missing'}</td>
-                <td><button className="adm-icon-btn" title="Edit" aria-label={`Edit ${dashboard.title}`} onClick={() => edit(dashboard)}>&#9998;&#65039;</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="adm-table-scroll">
+          <table className="adm-table">
+            <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized Groups</th><th>Bearer Token</th><th>Actions</th></tr></thead>
+            <tbody>
+              {dashboards.map(dashboard => (
+                <tr key={dashboard.auto_id}>
+                  <td>{dashboard.title}<br /><small>{dashboard.dashboard_id}</small></td>
+                  <td>{dashboard.owner_type}/{dashboard.owner_id}</td>
+                  <td>{dashboard.upstream_url || dashboard.legacy_target_id || 'Not configured'}</td>
+                  <td>{dashboard.audience || '—'}</td>
+                  <td>{dashboard.auth_groups?.join(', ') || 'All users'}</td>
+                  <td>{dashboard.has_bearer_token ? 'Configured' : 'Missing'}</td>
+                  <td><button className="adm-icon-btn" title="Edit" aria-label={`Edit ${dashboard.title}`} onClick={() => edit(dashboard)}>&#9998;&#65039;</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )

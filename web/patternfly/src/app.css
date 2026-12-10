@@ -3506,6 +3506,8 @@
 .adm-table tr:last-child td { border-bottom: none; }
 .adm-table tr:hover td { background: #fafafa; }
 .adm-table td.truncate { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.adm-table-scroll { overflow-x: auto; }
+.adm-table-scroll .adm-table { min-width: 900px; }
 
 /* Actions */
 .adm-actions { display: flex; gap: 2px; align-items: center; }

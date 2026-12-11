@@ -37,6 +37,7 @@ const QuickLinks = lazy(() => import('./QuickLinks'))
 
 const INIT_PARAMS = new URLSearchParams(window.location.search)
 const INITIAL_FEDERATION_READY = INIT_PARAMS.get('federation_ready') === '1'
+const INITIAL_DASHBOARD = INIT_PARAMS.get('dashboard') || ''
 
 function validDate(value: string | null): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
@@ -104,8 +105,9 @@ export function App() {
   const [sidebarGroups, setSidebarGroups] = useState<SidebarGroups>({})
   const [activeDashboard, setActiveDashboard] = useState('')
   const [stationSelection, setStationSelection] = useState('all')
-  const pendingDashboard = useRef(INIT_PARAMS.get('dashboard') || '')
+  const pendingDashboard = useRef(INITIAL_DASHBOARD)
   const federationBootstrapStarted = useRef(false)
+  const [federationBootstrapping, setFederationBootstrapping] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [selectedOrg, setSelectedOrg] = useState(INIT_PARAMS.get('org') || '')
   const [selectedProduct, setSelectedProduct] = useState(INIT_PARAMS.get('product') || '')
@@ -346,20 +348,28 @@ export function App() {
         && typeof config.audience === 'string' && config.audience.trim() !== '')
   }), [navigationDashboards])
 
-  const startFederationBootstrap = useCallback((dashboardID?: string) => {
+  const startFederationBootstrap = useCallback((dashboardID?: string, automatic = false) => {
     if (federationBootstrapStarted.current || !config?.federation_gateway_url) return
+    const attemptKey = `orgpulse:federation-bootstrap:${config.federation_gateway_url}`
+    if (automatic && window.sessionStorage.getItem(attemptKey) === '1') return
+    if (automatic) {
+      window.sessionStorage.setItem(attemptKey, '1')
+      setFederationBootstrapping(true)
+    }
     federationBootstrapStarted.current = true
     const returnURL = new URL(window.location.href)
-    const selectedDashboard = dashboardID || activeDashboard || pendingDashboard.current
+    const selectedDashboard = dashboardID || activeDashboard || pendingDashboard.current || INITIAL_DASHBOARD
     if (selectedDashboard) returnURL.searchParams.set('dashboard', selectedDashboard)
     returnURL.searchParams.delete('federation_ready')
     const returnPath = `${returnURL.pathname}${returnURL.search}`
-    window.location.assign(`${config.federation_gateway_url}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
+    window.setTimeout(() => {
+      window.location.assign(`${config.federation_gateway_url}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
+    }, automatic ? 50 : 0)
   }, [activeDashboard, config?.federation_gateway_url])
 
   useEffect(() => {
     if (federationReady || federationBootstrapStarted.current || !scopeReady || !federationAvailable || !config?.federation_gateway_url) return
-    startFederationBootstrap()
+    startFederationBootstrap(undefined, true)
   }, [config?.federation_gateway_url, federationAvailable, federationReady, scopeReady, startFederationBootstrap])
 
   const currentDashboard = useMemo(
@@ -483,7 +493,11 @@ export function App() {
           timeRangeVisible={!isAggregateDashboard && !isExternalDashboard && !isFederatedDashboard && !isJiraTableDashboard}
           scopeEnabled={!isSystemFullsend}
         />
-        {!scopeReady ? (
+        {federationBootstrapping ? (
+          <div className="dashboard-content">
+            <div className="dashboard-empty" role="status">Preparing your federated dashboard session…</div>
+          </div>
+        ) : !scopeReady ? (
           <div className="settings-loader"><div className="diagram-card__spinner" /></div>
         ) : noAccess && !isSystemFullsend && !isSystemJiraTableDashboard && !isFederatedDashboard ? (
           <div className="dashboard-content">

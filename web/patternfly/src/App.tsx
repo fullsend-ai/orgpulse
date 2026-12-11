@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppSidebar } from './AppSidebar'
 import { MultiSelectDropdown } from './MultiSelectDropdown'
@@ -346,14 +346,21 @@ export function App() {
         && typeof config.audience === 'string' && config.audience.trim() !== '')
   }), [navigationDashboards])
 
-  useEffect(() => {
-    if (federationReady || federationBootstrapStarted.current || !scopeReady || !federationAvailable || !config?.federation_gateway_url) return
+  const startFederationBootstrap = useCallback((dashboardID?: string) => {
+    if (federationBootstrapStarted.current || !config?.federation_gateway_url) return
     federationBootstrapStarted.current = true
     const returnURL = new URL(window.location.href)
+    const selectedDashboard = dashboardID || activeDashboard || pendingDashboard.current
+    if (selectedDashboard) returnURL.searchParams.set('dashboard', selectedDashboard)
     returnURL.searchParams.delete('federation_ready')
     const returnPath = `${returnURL.pathname}${returnURL.search}`
     window.location.assign(`${config.federation_gateway_url}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
-  }, [config?.federation_gateway_url, federationAvailable, federationReady, scopeReady])
+  }, [activeDashboard, config?.federation_gateway_url])
+
+  useEffect(() => {
+    if (federationReady || federationBootstrapStarted.current || !scopeReady || !federationAvailable || !config?.federation_gateway_url) return
+    startFederationBootstrap()
+  }, [config?.federation_gateway_url, federationAvailable, federationReady, scopeReady, startFederationBootstrap])
 
   const currentDashboard = useMemo(
     () => navigationDashboards.find(d => d.dashboard_id === activeDashboard),
@@ -508,7 +515,7 @@ export function App() {
                 {isExternalDashboard ? (
                   <ExternalDashboard dashboard={currentDashboard} />
                 ) : isFederatedDashboard ? (
-                  <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} ready={federationReady} />
+                  <FederatedDashboard dashboard={currentDashboard} gatewayURL={config?.federation_gateway_url} ready={federationReady} onBootstrap={startFederationBootstrap} />
                 ) : isJiraTableDashboard ? (
                   <JiraTableDashboard dashboard={currentDashboard} />
                 ) : isSystemFullsend ? (

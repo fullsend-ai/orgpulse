@@ -28,7 +28,7 @@ function frameTokenError(status: number): string {
   return 'Unable to prepare the federated dashboard.'
 }
 
-export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard: Dashboard; gatewayURL: string | undefined; ready: boolean }) {
+export function FederatedDashboard({ dashboard, gatewayURL, ready, onBootstrap }: { dashboard: Dashboard; gatewayURL: string | undefined; ready: boolean; onBootstrap: (dashboardID: string) => void }) {
   const targetConfigured = federationTargetConfigured(dashboard.config)
   const view = federationView(dashboard.config)
   const [frameToken, setFrameToken] = useState('')
@@ -38,10 +38,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
 
   useEffect(() => {
     if (!ready && gatewayURL && targetConfigured) {
-      const returnURL = new URL(window.location.href)
-      returnURL.searchParams.set('dashboard', dashboard.dashboard_id)
-      const returnPath = `${returnURL.pathname}${returnURL.search}`
-      window.location.assign(`${gatewayURL}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
+      onBootstrap(dashboard.dashboard_id)
       return
     }
     if (!ready || !targetConfigured) return
@@ -62,7 +59,7 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
         if ((error as Error).name !== 'AbortError') setLoadError((error as Error).message || 'Unable to prepare the federated dashboard.')
       })
     return () => controller.abort()
-  }, [dashboard.auto_id, gatewayURL, ready, retry, targetConfigured])
+  }, [dashboard.auto_id, gatewayURL, onBootstrap, ready, retry, targetConfigured])
 
   useEffect(() => {
     if (!ready) return

@@ -95,8 +95,17 @@ export function AppSidebar({
   ]
   const visibleDashboards = dashboardSections.flatMap(section => section.dashboards)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
+  const [expandedFederatedGroups, setExpandedFederatedGroups] = useState<Set<string>>(() => new Set())
   const toggleGroup = (key: string) => {
     setCollapsedGroups(current => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  const toggleFederatedGroup = (key: string) => {
+    setExpandedFederatedGroups(current => {
       const next = new Set(current)
       if (next.has(key)) next.delete(key)
       else next.add(key)
@@ -214,7 +223,7 @@ export function AppSidebar({
               return (
                 <Fragment key={section.label}>
                   <li className="sidebar-nav-section">{section.label}</li>
-                  {topLevel.map(db => (
+                    {topLevel.map(db => (
                     <NavItem
                       key={db.auto_id}
                       itemId={db.dashboard_id}
@@ -225,13 +234,14 @@ export function AppSidebar({
                       {db.title}
                     </NavItem>
                   ))}
-                  {[...groups.entries()].map(([groupID, groupDashboards]) => {
-                    const groupKey = `${section.label}:${groupID}`
-                    const collapsed = collapsedGroups.has(groupKey)
-                    return (
-                      <Fragment key={groupKey}>
-                        <li className="sidebar-nav-subsection">
-                          <button type="button" aria-expanded={!collapsed} onClick={() => toggleGroup(groupKey)}>
+                    {[...groups.entries()].map(([groupID, groupDashboards]) => {
+                      const groupKey = `${section.label}:${groupID}`
+                      const federatedSection = section.label === 'External Dashboards'
+                      const collapsed = federatedSection ? !expandedFederatedGroups.has(groupKey) : collapsedGroups.has(groupKey)
+                      return (
+                        <Fragment key={groupKey}>
+                          <li className="sidebar-nav-subsection">
+                            <button type="button" aria-expanded={!collapsed} onClick={() => federatedSection ? toggleFederatedGroup(groupKey) : toggleGroup(groupKey)}>
                             {collapsed ? <AngleRightIcon /> : <AngleDownIcon />}
                             {sidebarGroups[groupID]}
                           </button>

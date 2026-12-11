@@ -38,7 +38,9 @@ export function FederatedDashboard({ dashboard, gatewayURL, ready }: { dashboard
 
   useEffect(() => {
     if (!ready && gatewayURL && targetConfigured) {
-      const returnPath = `${window.location.pathname}${window.location.search}`
+      const returnURL = new URL(window.location.href)
+      returnURL.searchParams.set('dashboard', dashboard.dashboard_id)
+      const returnPath = `${returnURL.pathname}${returnURL.search}`
       window.location.assign(`${gatewayURL}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
       return
     }

@@ -105,6 +105,7 @@ export function App() {
   const [activeDashboard, setActiveDashboard] = useState('')
   const [stationSelection, setStationSelection] = useState('all')
   const pendingDashboard = useRef(INIT_PARAMS.get('dashboard') || '')
+  const federationBootstrapStarted = useRef(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [selectedOrg, setSelectedOrg] = useState(INIT_PARAMS.get('org') || '')
   const [selectedProduct, setSelectedProduct] = useState(INIT_PARAMS.get('product') || '')
@@ -336,6 +337,23 @@ export function App() {
     () => [...systemDashboards, ...dashboards],
     [systemDashboards, dashboards],
   )
+
+  const federationAvailable = useMemo(() => navigationDashboards.some(dashboard => {
+    if (dashboard.type !== 'federated' || !dashboard.config || typeof dashboard.config !== 'object' || Array.isArray(dashboard.config)) return false
+    const config = dashboard.config as { target_id?: unknown; upstream_url?: unknown; audience?: unknown }
+    return (typeof config.target_id === 'string' && config.target_id.trim() !== '')
+      || (typeof config.upstream_url === 'string' && config.upstream_url.trim() !== ''
+        && typeof config.audience === 'string' && config.audience.trim() !== '')
+  }), [navigationDashboards])
+
+  useEffect(() => {
+    if (federationReady || federationBootstrapStarted.current || !scopeReady || !federationAvailable || !config?.federation_gateway_url) return
+    federationBootstrapStarted.current = true
+    const returnURL = new URL(window.location.href)
+    returnURL.searchParams.delete('federation_ready')
+    const returnPath = `${returnURL.pathname}${returnURL.search}`
+    window.location.assign(`${config.federation_gateway_url}/f/bootstrap?return=${encodeURIComponent(returnPath)}`)
+  }, [config?.federation_gateway_url, federationAvailable, federationReady, scopeReady])
 
   const currentDashboard = useMemo(
     () => navigationDashboards.find(d => d.dashboard_id === activeDashboard),

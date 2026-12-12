@@ -351,9 +351,13 @@ export function App() {
   const startFederationBootstrap = useCallback((dashboardID?: string, automatic = false) => {
     if (federationBootstrapStarted.current || !config?.federation_gateway_url) return
     const attemptKey = `orgpulse:federation-bootstrap:${config.federation_gateway_url}`
-    if (automatic && window.sessionStorage.getItem(attemptKey) === '1') return
     if (automatic) {
-      window.sessionStorage.setItem(attemptKey, '1')
+      try {
+        if (window.sessionStorage.getItem(attemptKey) === '1') return
+        window.sessionStorage.setItem(attemptKey, '1')
+      } catch {
+        // The in-memory guard still prevents duplicate redirects when storage is unavailable.
+      }
       setFederationBootstrapping(true)
     }
     federationBootstrapStarted.current = true
@@ -371,6 +375,16 @@ export function App() {
     if (federationReady || federationBootstrapStarted.current || !scopeReady || !federationAvailable || !config?.federation_gateway_url) return
     startFederationBootstrap(undefined, true)
   }, [config?.federation_gateway_url, federationAvailable, federationReady, scopeReady, startFederationBootstrap])
+
+  useEffect(() => {
+    const resetFederationBootstrap = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      federationBootstrapStarted.current = false
+      setFederationBootstrapping(false)
+    }
+    window.addEventListener('pageshow', resetFederationBootstrap)
+    return () => window.removeEventListener('pageshow', resetFederationBootstrap)
+  }, [])
 
   const currentDashboard = useMemo(
     () => navigationDashboards.find(d => d.dashboard_id === activeDashboard),

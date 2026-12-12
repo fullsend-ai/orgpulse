@@ -87,21 +87,16 @@ export function AppSidebar({
   const teamNavigation = [...teamDashboards]
   teamNavigation.splice(aisdlcIndex >= 0 ? aisdlcIndex + 1 : teamNavigation.length, 0, ...stationCosts)
   const dashboardSections = [
-    { label: 'Infrastructure', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'system' && !isFederated(dashboard)) },
-    { label: 'External Dashboards', dashboards: federatedDashboards },
-    { label: 'Organization', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'org' && !isFederated(dashboard)) },
-    { label: 'Product', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'product' && !isFederated(dashboard)) },
-    { label: 'Team Metrics', dashboards: teamNavigation },
+    { label: 'Infrastructure', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'system' && !isFederated(dashboard)), groupsCollapsedByDefault: false },
+    { label: 'External Dashboards', dashboards: federatedDashboards, groupsCollapsedByDefault: true },
+    { label: 'Organization', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'org' && !isFederated(dashboard)), groupsCollapsedByDefault: false },
+    { label: 'Product', dashboards: dashboards.filter(dashboard => dashboard.owner_type === 'product' && !isFederated(dashboard)), groupsCollapsedByDefault: false },
+    { label: 'Team Metrics', dashboards: teamNavigation, groupsCollapsedByDefault: false },
   ]
   const visibleDashboards = dashboardSections.flatMap(section => section.dashboards)
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
-  const toggleGroup = (key: string) => {
-    setCollapsedGroups(current => {
-      const next = new Set(current)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
+  const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>({})
+  const toggleGroup = (key: string, collapsed: boolean) => {
+    setGroupCollapsed(current => ({ ...current, [key]: !collapsed }))
   }
   const hasToggled = useRef(false)
   const animate = hasToggled.current
@@ -227,11 +222,12 @@ export function AppSidebar({
                   ))}
                   {[...groups.entries()].map(([groupID, groupDashboards]) => {
                     const groupKey = `${section.label}:${groupID}`
-                    const collapsed = collapsedGroups.has(groupKey)
+                    const containsActiveDashboard = groupDashboards.some(dashboard => dashboard.dashboard_id === activeDashboard)
+                    const collapsed = groupCollapsed[groupKey] ?? (containsActiveDashboard ? false : section.groupsCollapsedByDefault)
                     return (
                       <Fragment key={groupKey}>
                         <li className="sidebar-nav-subsection">
-                          <button type="button" aria-expanded={!collapsed} onClick={() => toggleGroup(groupKey)}>
+                          <button type="button" aria-expanded={!collapsed} onClick={() => toggleGroup(groupKey, collapsed)}>
                             {collapsed ? <AngleRightIcon /> : <AngleDownIcon />}
                             {sidebarGroups[groupID]}
                           </button>

@@ -3389,9 +3389,10 @@
 
 .adm-main__content {
   flex: 1;
+  min-width: 0;
   padding: 20px 28px;
   overflow-y: auto;
-  max-width: 1200px;
+  box-sizing: border-box;
   font-size: 15px;
 }
 
@@ -3506,6 +3507,21 @@
 .adm-table tr:last-child td { border-bottom: none; }
 .adm-table tr:hover td { background: #fafafa; }
 .adm-table td.truncate { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.adm-table--federated {
+  table-layout: fixed;
+}
+.adm-table--federated th,
+.adm-table--federated td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-table--federated th:nth-child(1) { width: 17%; }
+.adm-table--federated th:nth-child(2) { width: 12%; }
+.adm-table--federated th:nth-child(3) { width: 31%; }
+.adm-table--federated th:nth-child(4) { width: 12%; }
+.adm-table--federated th:nth-child(5) { width: 13%; }
+.adm-table--federated th:nth-child(6) { width: 8%; }
+.adm-table--federated th:nth-child(7) { width: 7%; }
 
 /* Actions */
 .adm-actions { display: flex; gap: 2px; align-items: center; }

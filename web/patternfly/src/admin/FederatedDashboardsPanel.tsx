@@ -181,7 +181,7 @@ function CreateFederatedDashboardForm({ onDone, onCancel }: { onDone: () => void
 }
 
 export default function FederatedDashboardsPanel() {
-  const { toast, openModal, closeModal } = useAdmin()
+  const { toast, openModal, closeModal, confirm } = useAdmin()
   const [dashboards, setDashboards] = useState<FederatedDashboard[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -206,6 +206,18 @@ export default function FederatedDashboardsPanel() {
     openModal(<CreateFederatedDashboardForm onDone={() => { closeModal(); void load() }} onCancel={closeModal} />)
   }
 
+  const remove = (dashboard: FederatedDashboard) => {
+    confirm(`Delete federated dashboard "${dashboard.title}"?`, async () => {
+      try {
+        await adminApi('DELETE', `/api/v1/dashboards/${dashboard.auto_id}`)
+        toast('Federated dashboard deleted', 'success')
+        void load()
+      } catch (error) {
+        if (!(error instanceof AuthError)) toast(error instanceof Error ? error.message : 'Failed to delete federated dashboard', 'error')
+      }
+    })
+  }
+
   if (loading) return <div className="adm-loader"><div className="diagram-card__spinner" /></div>
 
   return (
@@ -215,7 +227,7 @@ export default function FederatedDashboardsPanel() {
         <button className="adm-btn adm-btn--primary" onClick={add}>+ Add Federated Dashboard</button>
       </div>
       {dashboards.length === 0 ? <div className="adm-empty">No federated dashboards configured.</div> : (
-        <table className="adm-table">
+        <table className="adm-table adm-table--federated">
           <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized Groups</th><th>Bearer Token</th><th>Actions</th></tr></thead>
           <tbody>
             {dashboards.map(dashboard => (
@@ -226,7 +238,12 @@ export default function FederatedDashboardsPanel() {
                 <td>{dashboard.audience || '—'}</td>
                 <td>{dashboard.auth_groups?.join(', ') || 'All users'}</td>
                 <td>{dashboard.has_bearer_token ? 'Configured' : 'Missing'}</td>
-                <td><button className="adm-icon-btn" title="Edit" aria-label={`Edit ${dashboard.title}`} onClick={() => edit(dashboard)}>&#9998;&#65039;</button></td>
+                <td>
+                  <div className="adm-actions">
+                    <button className="adm-icon-btn" title="Edit" aria-label={`Edit ${dashboard.title}`} onClick={() => edit(dashboard)}>&#9998;&#65039;</button>
+                    <button className="adm-icon-btn danger" title="Delete" aria-label={`Delete ${dashboard.title}`} onClick={() => remove(dashboard)}>&#128465;&#65039;</button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>

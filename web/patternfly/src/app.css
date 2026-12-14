@@ -3515,13 +3515,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.adm-table--federated th:nth-child(1) { width: 17%; }
-.adm-table--federated th:nth-child(2) { width: 12%; }
-.adm-table--federated th:nth-child(3) { width: 31%; }
-.adm-table--federated th:nth-child(4) { width: 12%; }
-.adm-table--federated th:nth-child(5) { width: 13%; }
-.adm-table--federated th:nth-child(6) { width: 8%; }
-.adm-table--federated th:nth-child(7) { width: 7%; }
+.adm-table--federated__target-url { width: 31%; }
+.adm-table--federated__actions { width: 88px; }
 
 /* Actions */
 .adm-actions { display: flex; gap: 2px; align-items: center; }
@@ -3538,6 +3533,7 @@
 }
 .adm-icon-btn:hover { opacity: 1; background: #e5e7eb; }
 .adm-icon-btn.danger:hover { background: #fecaca; }
+.adm-icon-btn:disabled { cursor: not-allowed; opacity: 0.45; }
 .adm-act-sep { width: 1px; height: 16px; background: #e5e7eb; margin: 0 2px; }
 
 /* Workflows */

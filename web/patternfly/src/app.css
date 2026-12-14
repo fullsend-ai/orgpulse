@@ -3389,9 +3389,10 @@
 
 .adm-main__content {
   flex: 1;
+  min-width: 0;
   padding: 20px 28px;
   overflow-y: auto;
-  max-width: 1200px;
+  box-sizing: border-box;
   font-size: 15px;
 }
 
@@ -3506,6 +3507,16 @@
 .adm-table tr:last-child td { border-bottom: none; }
 .adm-table tr:hover td { background: #fafafa; }
 .adm-table td.truncate { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.adm-table--federated {
+  table-layout: fixed;
+}
+.adm-table--federated th,
+.adm-table--federated td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-table--federated__target-url { width: 31%; }
+.adm-table--federated__actions { width: 88px; }
 
 /* Actions */
 .adm-actions { display: flex; gap: 2px; align-items: center; }
@@ -3522,6 +3533,7 @@
 }
 .adm-icon-btn:hover { opacity: 1; background: #e5e7eb; }
 .adm-icon-btn.danger:hover { background: #fecaca; }
+.adm-icon-btn:disabled { cursor: not-allowed; opacity: 0.45; }
 .adm-act-sep { width: 1px; height: 16px; background: #e5e7eb; margin: 0 2px; }
 
 /* Workflows */

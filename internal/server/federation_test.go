@@ -166,6 +166,29 @@ func TestFederatedDashboardGroupAccess(t *testing.T) {
 	}
 }
 
+func TestScopedDashboardGroupAccess(t *testing.T) {
+	dashboard := &database.DashboardRow{
+		OwnerType: "team",
+		OwnerID:   "delivery",
+		Type:      "grafana",
+		Config:    []byte(`{"auth_groups":["delivery-dashboard"]}`),
+	}
+	tree := authz.Tree{Teams: []authz.Node{{ID: "delivery", AuthGroup: "delivery-team"}}}
+	if !canReadDashboard(authz.Resolve(tree, []string{"delivery-team", "delivery-dashboard"}, nil), dashboard) {
+		t.Fatal("matching scoped dashboard group cannot read dashboard")
+	}
+	if canReadDashboard(authz.Resolve(tree, []string{"delivery-team"}, nil), dashboard) {
+		t.Fatal("unmatched scoped dashboard group can read dashboard")
+	}
+	if got := validateDashboardAuthorization(database.DashboardRow{
+		OwnerType: "team",
+		Type:      "grafana",
+		Config:    []byte(`{"auth_groups":[""]}`),
+	}); got == "" {
+		t.Fatal("invalid scoped dashboard groups were accepted")
+	}
+}
+
 func TestFederatedDashboardGroupsFilterDashboardList(t *testing.T) {
 	store := database.NewMemStore()
 	for _, dashboard := range []database.DashboardRow{

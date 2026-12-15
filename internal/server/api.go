@@ -620,7 +620,7 @@ func validateDashboardConfig(dashboardType string, config json.RawMessage) strin
 }
 
 func validateDashboardAuthorization(input database.DashboardRow) string {
-	if input.OwnerType != "system" || input.Type == "federated" {
+	if input.Type == "federated" {
 		return ""
 	}
 	if _, valid := dashboardAuthorizationGroups(input.Config); !valid {

@@ -130,6 +130,7 @@ func filterTeams(grant authz.Grant, teams []database.Team) []database.Team {
 	out := make([]database.Team, 0, len(teams))
 	for _, team := range teams {
 		if grant.CanReadTeam(team.ID) {
+			team.Dashboards = filterDashboardAccess(grant, team.Dashboards)
 			out = append(out, team)
 		}
 	}

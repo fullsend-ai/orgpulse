@@ -509,7 +509,7 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		if query.TeamID == "" || !grant.CanReadTeam(query.TeamID) {
 			return errMetricDenied
 		}
-		return authorizeRFEJourney(ctx, az, query, workflowName)
+		return authorizeRFEJourney(ctx, az, grant, query, workflowName)
 	}
 	switch workflowName {
 	case "aisdlcstationcostsoverview", "aisdlcstationcostsbymodel", "aisdlcstationcostsruns", "aisdlcstationcostsovertime":
@@ -521,7 +521,7 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 		default:
 			return errMetricDenied
 		}
-		allowed, err := az.allowsStationUsageWorkflow(ctx, query.TeamID, workflowName)
+		allowed, err := az.allowsStationUsageWorkflow(ctx, grant, query.TeamID, workflowName)
 		if err != nil {
 			return err
 		}
@@ -556,11 +556,11 @@ func authorizeParsed(ctx context.Context, az *Authorizer, ident Identity, query 
 // authorizeRFEJourney verifies that the request selects exactly the projects
 // and stations configured on the team that owns an RFE Journey dashboard.
 // The caller's team access is checked before this function is called.
-func authorizeRFEJourney(ctx context.Context, az *Authorizer, query metricQuery, workflowName string) error {
+func authorizeRFEJourney(ctx context.Context, az *Authorizer, grant authz.Grant, query metricQuery, workflowName string) error {
 	if query.TeamID == "" {
 		return errMetricDenied
 	}
-	allowed, err := az.allowsRFEJourneyWorkflow(ctx, query.TeamID, workflowName)
+	allowed, err := az.allowsRFEJourneyWorkflow(ctx, grant, query.TeamID, workflowName)
 	if err != nil {
 		return err
 	}

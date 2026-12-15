@@ -96,9 +96,11 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("PUT /api/v1/sidebar-groups", admin(sidebarGroupsPutHandler(store)))
 
 	mux.Handle("GET /api/v1/dashboards", auth(dashboardListHandler(store)))
+	mux.Handle("GET /api/v1/admin/dashboards", auth(dashboardManagementListHandler(store)))
 	mux.Handle("GET /api/v1/data-freshness", auth(dataFreshnessHandler(store, devlakeSvc, devlakeDB)))
 	mux.Handle("POST /api/v1/dashboards", auth(dashboardCreateTeamAwareHandler(store)))
 	mux.Handle("GET /api/v1/dashboards/{id}", auth(dashboardGetHandler(store)))
+	mux.Handle("GET /api/v1/admin/dashboards/{id}", auth(dashboardManagementGetHandler(store)))
 	mux.Handle("GET /api/v1/dashboards/{id}/jira-tables/{tab}", auth(jiraTableDataHandler(store, opts.outbound)))
 	mux.Handle("PUT /api/v1/dashboards/{id}", auth(dashboardUpdateTeamAwareHandler(store)))
 	mux.Handle("DELETE /api/v1/dashboards/{id}", auth(dashboardDeleteTeamAwareHandler(store)))
@@ -1684,6 +1686,76 @@ func freshnessTeamIDs(ctx context.Context, store database.ConfigStore, ownerType
 	}
 }
 
+func canManageDashboard(ctx context.Context, store database.ConfigStore, ident Identity, dashboard *database.DashboardRow) bool {
+	if dashboard.OwnerType == "system" {
+		return ident.IsAdmin
+	}
+	if dashboard.OwnerType == "team" {
+		return isTeamManagerOrAdmin(ctx, store, ident, dashboard.OwnerID)
+	}
+	grant, ok := grantFromContext(ctx)
+	return ok && canWriteOwner(grant, dashboard.OwnerType, dashboard.OwnerID)
+}
+
+func dashboardManagementListHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ownerType := r.URL.Query().Get("owner_type")
+		ownerID := r.URL.Query().Get("owner_id")
+		ident, ok := identityFromContext(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		if ownerType == "" || ownerID == "" {
+			writeError(w, http.StatusBadRequest, "owner_type and owner_id query parameters are required")
+			return
+		}
+		placeholder := &database.DashboardRow{OwnerType: ownerType, OwnerID: ownerID}
+		if !canManageDashboard(r.Context(), store, ident, placeholder) {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		rows, err := store.ListDashboardRows(r.Context(), ownerType, ownerID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		if rows == nil {
+			rows = []database.DashboardRow{}
+		}
+		writeJSON(w, http.StatusOK, rows)
+	}
+}
+
+func dashboardManagementGetHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathInt64(r, "id")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid dashboard id")
+			return
+		}
+		ident, ok := identityFromContext(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		row, err := store.GetDashboardRow(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		if row == nil {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		if !canManageDashboard(r.Context(), store, ident, row) {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		writeJSON(w, http.StatusOK, row)
+	}
+}
+
 func dashboardListHandler(store database.ConfigStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ownerType := r.URL.Query().Get("owner_type")
@@ -2142,6 +2214,11 @@ func validateOnboardRequest(req onboardRequest) string {
 	for _, src := range req.Sources {
 		if msg := validateOnboardSource(src, connPlugins, codecovConn); msg != "" {
 			return msg
+		}
+	}
+	for _, dashboard := range req.Dashboards {
+		if msg := validateDashboardAuthorization(dashboard); msg != "" {
+			return fmt.Sprintf("dashboard %q: %s", dashboard.DashboardID, msg)
 		}
 	}
 	return ""

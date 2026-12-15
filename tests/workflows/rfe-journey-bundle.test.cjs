@@ -35,12 +35,20 @@ test('Jira lookup rejects out-of-scope keys and treats failed or incomplete sear
   const scoped = vm.runInNewContext(jiraWorkflow.input_script, { input })
   assert.throws(() => vm.runInNewContext(jiraWorkflow.input_script, { input: { ...input, issue_keys: ['OTHER-1'] } }), /outside configured projects/)
   assert.throws(() => vm.runInNewContext(jiraWorkflow.input_script, { input: { ...input, issue_keys: ['EXAMPLE-1) OR project=OTHER'] } }), /outside configured projects/)
-  const context = {}
-  vm.runInNewContext(jiraWorkflow.pull_data_script, { input: scoped, context, jira: { searchComplete: () => ({ error: 'unavailable' }) } })
-  const output = vm.runInNewContext(jiraWorkflow.output_script, { input: scoped, context })
+  assert.ok(!jiraWorkflow.pull_data_script)
+  const output = vm.runInNewContext(jiraWorkflow.output_script, { input: scoped, jira: { searchComplete: () => ({ error: 'unavailable' }) } })
   assert.equal(output.data.unavailable, true)
   assert.equal(output.data.complete, false)
   assert.equal(output.data.issues.length, 0)
+  const incomplete = vm.runInNewContext(jiraWorkflow.output_script, { input: scoped, jira: { searchComplete: () => ({ issues: [], complete: false }) } })
+  assert.equal(incomplete.data.complete, false)
+  assert.equal(incomplete.data.unavailable, false)
+  let jql = ''
+  const rawInput = { ...input, issue_keys: ['example-1'] }
+  vm.runInNewContext(jiraWorkflow.input_script, { input: rawInput })
+  const normalized = vm.runInNewContext(jiraWorkflow.output_script, { input: rawInput, jira: { searchComplete: query => { jql = query; return { issues: [{ key: 'EXAMPLE-1' }], complete: true } } } })
+  assert.equal(jql, 'key in (EXAMPLE-1)')
+  assert.equal(normalized.data.issues.length, 1)
 })
 
 test('Epic Jira lookup sends only keys linked to an in-scope Strategy', () => {
@@ -54,4 +62,8 @@ test('Epic Jira lookup sends only keys linked to an in-scope Strategy', () => {
   const output = vm.runInNewContext(epicJiraWorkflow.output_script, { input: scoped, results: { eligible: [{ item_key: 'ENG-1' }, { item_key: 'OTHER-9' }] }, jira })
   assert.equal(jql, 'key in (ENG-1)')
   assert.equal(output.data.issues[0].title, 'Current title')
+  const rawInput = { ...input, issue_keys: ['eng-1'] }
+  vm.runInNewContext(epicJiraWorkflow.input_script, { input: rawInput })
+  const rawOutput = vm.runInNewContext(epicJiraWorkflow.output_script, { input: rawInput, results: { eligible: [{ item_key: 'ENG-1' }] }, jira })
+  assert.equal(rawOutput.data.issues[0].key, 'ENG-1')
 })

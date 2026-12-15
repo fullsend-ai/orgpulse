@@ -63,7 +63,7 @@ export function lifecycleText(status: LifecycleStatus, stage: LifecycleStage): s
   switch (status) {
     case 'no-link': return 'Jira not checked: no linked Strategy'
     case 'loading': return 'Checking Jira…'
-    case 'failed': return 'Jira check failed. Use Retry Jira check above; this is unknown, not missing.'
+    case 'failed': return 'Status unavailable: Jira check failed'
     case 'unsupported': return 'Jira check not available for this ticket'
     case 'unavailable': return 'Jira did not return the linked Strategy'
     case 'recorded': return 'Recorded in Jira'
@@ -77,7 +77,7 @@ export function strategyJiraText(found: boolean, state: JiraEvidenceState): stri
   if (found) return 'Recorded in Jira'
   switch (state) {
     case 'loading': return 'Checking Jira…'
-    case 'failed': return 'Strategy recorded. Jira check failed; use Retry Jira check above'
+    case 'failed': return 'Strategy recorded. Jira status unavailable'
     case 'unsupported': return 'Strategy recorded. Jira check not available for this ticket'
     default: return 'Strategy recorded. Jira did not return it'
   }
@@ -121,9 +121,21 @@ export type JourneyEvidenceStage = 'epic' | 'test_plan' | 'epic_and_test_plan' |
 const evidenceStageRank: Record<JourneyEvidenceStage, number> = {
   epic_and_test_plan: 0, epic: 1, test_plan: 2, signed: 3, strategy: 4, rfe: 5, unknown: 6,
 }
+const ticketKeyCollator = new Intl.Collator(undefined, { numeric: true })
 
 export function compareJourneyEvidenceOrder(a: { stage: JourneyEvidenceStage; item: JourneyItem }, b: { stage: JourneyEvidenceStage; item: JourneyItem }): number {
-  return evidenceStageRank[a.stage] - evidenceStageRank[b.stage] || a.item.key.localeCompare(b.item.key) || a.item.identity.localeCompare(b.item.identity) || a.item.kind.localeCompare(b.item.kind)
+  return evidenceStageRank[a.stage] - evidenceStageRank[b.stage] || ticketKeyCollator.compare(a.item.key, b.item.key) || a.item.identity.localeCompare(b.item.identity) || a.item.kind.localeCompare(b.item.kind)
+}
+
+/** Recorded evidence determines ordering even when the current Jira status is unavailable. */
+export function journeyRecordedEvidenceStage(hasAssessment: boolean, labels: readonly (readonly string[] | null)[], hasEpic: boolean): JourneyEvidenceStage {
+  const hasTestPlan = labels.some(value => value !== null && hasTestPlanLabel(value))
+  if (hasEpic && hasTestPlan) return 'epic_and_test_plan'
+  if (hasEpic) return 'epic'
+  if (hasTestPlan) return 'test_plan'
+  if (journeyCurrentStage(hasAssessment, labels) === 'signed') return 'signed'
+  if (labels.length) return 'strategy'
+  return hasAssessment ? 'rfe' : 'unknown'
 }
 
 /** Downstream labels describe observed evidence, not a run outcome or a causal sequence. */

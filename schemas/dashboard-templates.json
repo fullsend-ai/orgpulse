@@ -208,7 +208,7 @@
     "dashboard_id": "rfe-journey",
     "type": "rfe-journey",
     "title": "RFE Journey",
-    "description": "RFE and Strategy evidence for the team's configured AISDLC projects.",
+    "description": "RFEs, Strategies and their recorded progress.",
     "icon": "ChartBarIcon",
     "category": "",
     "diagrams": [

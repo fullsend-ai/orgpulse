@@ -390,10 +390,16 @@ export default function DiagramGrid({
   const lineControlValuesRef = useRef<Record<string, Record<string, LineControlValue>>>({})
   const abortRef = useRef<AbortController | null>(null)
   const cacheRef = useRef<Map<string, CacheEntry>>(new Map())
-  const body = useMemo(
+  const computedBody = useMemo(
     () => buildBody(dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo, scope),
     [dashboard, repos, selectedRepos, projects, selectedProjects, timeRange, customFrom, customTo, scope],
   )
+  const journeyBodyKey = dashboard.type === 'rfe-journey' ? JSON.stringify(computedBody) : null
+  const journeyBody = useMemo<Record<string, unknown> | null>(
+    () => journeyBodyKey === null ? null : JSON.parse(journeyBodyKey),
+    [journeyBodyKey],
+  )
+  const body = journeyBody ?? computedBody
   const needsTypeParams = hasTypeParams(dashboard.type)
   const requestParams = useMemo(() => dashboardRequestParams(dashboard.config), [dashboard.config])
   const [typeParams, setTypeParams] = useState<TypeParams | null>(needsTypeParams ? null : NO_TYPE_PARAMS)

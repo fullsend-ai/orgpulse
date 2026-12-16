@@ -168,7 +168,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
            {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
            {fType === 'federated' && <p className="adm-modal-text">Configure the target URL, audience, bearer token, and view under <strong>Admin → Federated Dashboards</strong> after creating this dashboard.</p>}
-           {fType !== 'federated' && <><label>Authorized Groups (optional)<textarea className="adm-input" value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder={'group-a\ngroup-b'} rows={3} /></label><small>One group per line. When set, only members can see and open this dashboard.</small></>}
+           {fType !== 'federated' && <><label>Authorized Groups (optional)<textarea className="adm-input" value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder={'group-a\ngroup-b'} rows={3} aria-describedby="add-dashboard-auth-groups-help" /></label><small id="add-dashboard-auth-groups-help">One group per line; commas are part of a group name. When set, only members can see and open this dashboard.</small></>}
            {fType !== 'external' && fType !== 'federated' && <><label>Config (JSON, optional)</label><textarea className="adm-code-textarea" value={fConfig} onChange={e => setFConfig(e.target.value)} rows={8} placeholder={fType === 'jira-table' ? '{"variables":{"assignee":"currentUser()"},"tabs":[...]}' : undefined} /></>}
           {fType !== 'external' && fType !== 'federated' && fType !== 'jira-table' && <>
             <label htmlFor="add-dashboard-diagrams">Diagrams (JSON)</label>
@@ -297,7 +297,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               />
             </>
           )}
-          {fType !== 'federated' && <><label>Authorized Groups (optional)<textarea className="adm-input" value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder={'group-a\ngroup-b'} rows={3} /></label><small>One group per line. When set, only members can see and open this dashboard.</small></>}
+          {fType !== 'federated' && <><label>Authorized Groups (optional)<textarea className="adm-input" value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder={'group-a\ngroup-b'} rows={3} aria-describedby="edit-dashboard-auth-groups-help" /></label><small id="edit-dashboard-auth-groups-help">One group per line; commas are part of a group name. When set, only members can see and open this dashboard.</small></>}
           {!systemOnly && <label>Chat URL<input value={fChatUrl} onChange={e => setFChatUrl(e.target.value)} /></label>}
           <label>AI Analytics URL<input value={fAiUrl} onChange={e => setFAiUrl(e.target.value)} /></label>
           {!systemOnly && <label>Default Source<input value={fDefaultSrc} onChange={e => setFDefaultSrc(e.target.value)} /></label>}

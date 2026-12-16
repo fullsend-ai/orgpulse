@@ -133,21 +133,22 @@ type WorkitemProject struct {
 }
 
 type Dashboard struct {
-	ID             string    `json:"id"`
-	Type           string    `json:"type"`
-	Title          string    `json:"title"`
-	Description    string    `json:"description,omitempty"`
-	DefaultSource  string    `json:"defaultsource,omitempty"`
-	ConnectionID   string    `json:"connectionid,omitempty"`
-	JiraProject    string    `json:"jiraproject,omitempty"`
-	ChatURL        string    `json:"chaturl,omitempty"`
-	AIAnalyticsURL string    `json:"aianalyticsurl,omitempty"`
-	Icon           string    `json:"icon,omitempty"`
-	Category       string    `json:"category,omitempty"`
-	BlueprintID    string    `json:"blueprintid,omitempty"`
-	BlueprintIDs   []string  `json:"blueprintids,omitempty"`
-	Diagrams       []Diagram `json:"diagrams,omitempty"`
-	AuthGroups     []string  `json:"-"`
+	ID              string    `json:"id"`
+	Type            string    `json:"type"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description,omitempty"`
+	DefaultSource   string    `json:"defaultsource,omitempty"`
+	ConnectionID    string    `json:"connectionid,omitempty"`
+	JiraProject     string    `json:"jiraproject,omitempty"`
+	ChatURL         string    `json:"chaturl,omitempty"`
+	AIAnalyticsURL  string    `json:"aianalyticsurl,omitempty"`
+	Icon            string    `json:"icon,omitempty"`
+	Category        string    `json:"category,omitempty"`
+	BlueprintID     string    `json:"blueprintid,omitempty"`
+	BlueprintIDs    []string  `json:"blueprintids,omitempty"`
+	Diagrams        []Diagram `json:"diagrams,omitempty"`
+	AuthGroups      []string  `json:"-"`
+	AuthGroupsValid bool      `json:"-"`
 }
 
 type Diagram struct {

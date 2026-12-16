@@ -277,7 +277,7 @@ function TeamEditor({
 
   const handleSave = async () => {
     if (!name.trim()) { window.alert('Name is required.'); return }
-    if (!authGroup.trim()) { window.alert('Authorization Group is required.'); return }
+    if (!authGroup.trim()) { window.alert('LDAP Group (cn) is required.'); return }
     const emailErr = contactEmailError(contactEmail)
     if (emailErr) { window.alert(emailErr); return }
     setSaving(true)
@@ -405,8 +405,9 @@ function TeamEditor({
             <input type="text" className="sub-input" value={name} onChange={e => setName(e.target.value)} />
           </div>
           <div className="sub-form-row">
-            <label>Authorization Group <span style={{ color: '#c9190b' }}>*</span></label>
-            <input type="text" className="sub-input" value={authGroup} onChange={e => setAuthGroup(e.target.value)} required />
+            <label htmlFor={`team-ldap-group-${team.id}`}>LDAP Group (cn) <span style={{ color: '#c9190b' }}>*</span></label>
+            <input id={`team-ldap-group-${team.id}`} type="text" className="sub-input" value={authGroup} onChange={e => setAuthGroup(e.target.value)} required aria-describedby={`team-ldap-group-help-${team.id}`} />
+            <span id={`team-ldap-group-help-${team.id}`} className="mt-wizard-section-hint">Use the IPA LDAP common name, which may differ from the Rover display name.</span>
           </div>
           <div className="sub-form-row">
             <label>Contact Email</label>
@@ -1990,7 +1991,7 @@ function TeamWizard({
     if (stepLabel === 'Team Info') {
       if (!teamName.trim()) return 'Team name is required.'
       if (teamIDError) return teamIDError
-      if (!teamAuthGroup.trim()) return 'Authorization Group is required.'
+      if (!teamAuthGroup.trim()) return 'LDAP Group (cn) is required.'
       const emailErr = contactEmailError(teamEmail)
       if (emailErr) return emailErr
     }
@@ -2374,14 +2375,16 @@ function TeamWizard({
                 {teamId.trim() && teamIDError && <span className="error-text">{teamIDError}</span>}
               </div>
               <div className="sub-form-row">
-                <label>Authorization Group <span style={{ color: '#c9190b' }}>*</span></label>
+                <label htmlFor="new-team-ldap-group">LDAP Group (cn) <span style={{ color: '#c9190b' }}>*</span></label>
                 <input
-                  className="sub-input" type="text" placeholder="e.g. my-ldap-group"
+                  id="new-team-ldap-group"
+                  className="sub-input" type="text"
                   value={teamAuthGroup}
                   onChange={e => setTeamAuthGroup(e.target.value)}
+                  aria-describedby="new-team-ldap-group-help"
                 />
-                <span className="mt-wizard-section-hint">
-                  The authorization group used to grant access to this team.
+                <span id="new-team-ldap-group-help" className="mt-wizard-section-hint">
+                  Use the IPA LDAP common name, which may differ from the Rover display name.
                 </span>
               </div>
               <div className="sub-form-row">

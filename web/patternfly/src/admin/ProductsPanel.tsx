@@ -162,7 +162,8 @@ export default function ProductsPanel() {
           {fId.trim() && idError && <p className="error-text">{idError}</p>}
           <label>Name<input value={fName} onChange={e => setFName(e.target.value)} /></label>
           <label>Contact Email<input value={fEmail} onChange={e => setFEmail(e.target.value)} /></label>
-          <label>Auth Group<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} /></label>
+          <label>LDAP Group (cn)<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} aria-describedby="create-product-ldap-group-help" /></label>
+          <small id="create-product-ldap-group-help">Use the IPA LDAP common name, which may differ from the Rover display name.</small>
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" disabled={idError !== null || !orgId} onClick={async () => {
@@ -201,7 +202,8 @@ export default function ProductsPanel() {
           <label>ID<input value={p.id} disabled /></label>
           <label>Name<input value={fName} onChange={e => setFName(e.target.value)} autoFocus /></label>
           <label>Contact Email<input value={fEmail} onChange={e => setFEmail(e.target.value)} /></label>
-          <label>Auth Group<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} /></label>
+          <label>LDAP Group (cn)<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} aria-describedby="edit-product-ldap-group-help" /></label>
+          <small id="edit-product-ldap-group-help">Use the IPA LDAP common name, which may differ from the Rover display name.</small>
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
@@ -242,7 +244,7 @@ export default function ProductsPanel() {
       ) : (
         <table className="adm-table">
           <thead>
-            <tr><th>ID</th><th>Name</th><th>Email</th><th>Auth Group</th><th>Actions</th></tr>
+            <tr><th>ID</th><th>Name</th><th>Email</th><th>LDAP Group (cn)</th><th>Actions</th></tr>
           </thead>
           <tbody>
             {items.map(p => (

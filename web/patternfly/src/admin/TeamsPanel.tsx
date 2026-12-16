@@ -56,7 +56,8 @@ export default function TeamsPanel() {
           {fId.trim() && idError && <p className="error-text">{idError}</p>}
           <label>Name<input value={fName} onChange={e => setFName(e.target.value)} /></label>
           <label>Contact Email<input value={fEmail} onChange={e => setFEmail(e.target.value)} /></label>
-          <label>Auth Group <span style={{ color: '#c9190b' }}>*</span><input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} required /></label>
+          <label>LDAP Group (cn) <span style={{ color: '#c9190b' }}>*</span><input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} required aria-describedby="create-team-ldap-group-help" /></label>
+          <small id="create-team-ldap-group-help">Use the IPA LDAP common name, which may differ from the Rover display name.</small>
           <label>Fetch URL<input value={fFetchUrl} onChange={e => setFFetchUrl(e.target.value)} /></label>
           <label>Fetch Check URL<input value={fFetchCheckUrl} onChange={e => setFFetchCheckUrl(e.target.value)} /></label>
           <div className="adm-modal-actions">
@@ -65,7 +66,7 @@ export default function TeamsPanel() {
               const normalizedID = id.trim()
               const currentIDError = entityIDError(normalizedID, items.map(team => team.id), 'ID')
               if (currentIDError) { toast(currentIDError, 'error'); return }
-              if (!authGroup.trim()) { toast('Auth Group is required.', 'error'); return }
+               if (!authGroup.trim()) { toast('LDAP Group (cn) is required.', 'error'); return }
               try {
                 await adminApi('POST', '/api/v1/teams', {
                   id: normalizedID, name,
@@ -104,13 +105,14 @@ export default function TeamsPanel() {
           <h3 className="adm-modal-title">Edit Team: {t.id}</h3>
           <label>Name<input value={fName} onChange={e => setFName(e.target.value)} autoFocus /></label>
           <label>Contact Email<input value={fEmail} onChange={e => setFEmail(e.target.value)} /></label>
-          <label>Auth Group <span style={{ color: '#c9190b' }}>*</span><input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} required /></label>
+          <label>LDAP Group (cn) <span style={{ color: '#c9190b' }}>*</span><input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} required aria-describedby="edit-team-ldap-group-help" /></label>
+          <small id="edit-team-ldap-group-help">Use the IPA LDAP common name, which may differ from the Rover display name.</small>
           <label>Fetch URL<input value={fFetchUrl} onChange={e => setFFetchUrl(e.target.value)} /></label>
           <label>Fetch Check URL<input value={fFetchCheckUrl} onChange={e => setFFetchCheckUrl(e.target.value)} /></label>
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
-              if (!authGroup.trim()) { toast('Auth Group is required.', 'error'); return }
+               if (!authGroup.trim()) { toast('LDAP Group (cn) is required.', 'error'); return }
               try {
                 await adminApi('PUT', `/api/v1/teams/${t.id}`, {
                   name,
@@ -193,7 +195,7 @@ export default function TeamsPanel() {
       ) : (
         <table className="adm-table">
           <thead>
-            <tr><th>ID</th><th>Name</th><th>Email</th><th>Auth Group</th><th>Actions</th></tr>
+            <tr><th>ID</th><th>Name</th><th>Email</th><th>LDAP Group (cn)</th><th>Actions</th></tr>
           </thead>
           <tbody>
             {items.map(t => (

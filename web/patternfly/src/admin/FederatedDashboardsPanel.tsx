@@ -64,9 +64,9 @@ function SettingsForm({ dashboard, onDone, onCancel }: { dashboard: FederatedDas
       <input id="federation-view" className="adm-input" value={view} onChange={event => setView(event.target.value)} placeholder="team-tracker::org-dashboard" />
       <label htmlFor="federation-group-id">Sidebar Group ID (optional)</label>
       <input id="federation-group-id" className="adm-input" value={groupID} onChange={event => setGroupID(event.target.value)} placeholder="federation-demos" />
-      <label htmlFor="federation-auth-groups">Authorized groups (optional)</label>
-      <input id="federation-auth-groups" className="adm-input" value={authGroups} onChange={event => setAuthGroups(event.target.value)} placeholder="group-a, group-b" />
-      <small>Comma-separated groups. When set, only members of these groups can see and open this dashboard.</small>
+      <label htmlFor="federation-auth-groups">Authorized LDAP Groups (cn) (optional)</label>
+      <input id="federation-auth-groups" className="adm-input" value={authGroups} onChange={event => setAuthGroups(event.target.value)} placeholder="group-a, group-b" aria-describedby="federation-auth-groups-help" />
+      <small id="federation-auth-groups-help">Enter comma-separated IPA LDAP common names, which may differ from the Rover display names.</small>
       <label htmlFor="federation-icon">Icon (optional)</label>
       <input id="federation-icon" className="adm-input" value={icon} onChange={event => setIcon(event.target.value)} placeholder="e.g. ChartLineIcon" />
       <label htmlFor="federation-bearer-token">Bearer token {dashboard.has_bearer_token ? '(leave blank to keep current token)' : '(required)'}</label>
@@ -166,8 +166,9 @@ function CreateFederatedDashboardForm({ onDone, onCancel }: { onDone: () => void
       <input id="federation-create-view" className="adm-input" value={view} onChange={event => setView(event.target.value)} />
       <label htmlFor="federation-create-group-id">Sidebar Group ID (optional)</label>
       <input id="federation-create-group-id" className="adm-input" value={groupID} onChange={event => setGroupID(event.target.value)} />
-      <label htmlFor="federation-create-auth-groups">Authorized groups (optional)</label>
-      <input id="federation-create-auth-groups" className="adm-input" value={authGroups} onChange={event => setAuthGroups(event.target.value)} placeholder="group-a, group-b" />
+      <label htmlFor="federation-create-auth-groups">Authorized LDAP Groups (cn) (optional)</label>
+      <input id="federation-create-auth-groups" className="adm-input" value={authGroups} onChange={event => setAuthGroups(event.target.value)} placeholder="group-a, group-b" aria-describedby="federation-create-auth-groups-help" />
+      <small id="federation-create-auth-groups-help">Enter comma-separated IPA LDAP common names, which may differ from the Rover display names.</small>
       <label htmlFor="federation-create-icon">Icon (optional)</label>
       <input id="federation-create-icon" className="adm-input" value={icon} onChange={event => setIcon(event.target.value)} placeholder="e.g. ChartLineIcon" />
       <label htmlFor="federation-create-bearer-token">Bearer token</label>
@@ -259,7 +260,7 @@ export default function FederatedDashboardsPanel() {
             <col />
             <col className="adm-table--federated__actions" />
           </colgroup>
-          <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized Groups</th><th>Bearer Token</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Dashboard</th><th>Owner</th><th>Target URL</th><th>Audience</th><th>Authorized LDAP Groups (cn)</th><th>Bearer Token</th><th>Actions</th></tr></thead>
           <tbody>
             {dashboards.map(dashboard => (
               <tr key={dashboard.auto_id}>

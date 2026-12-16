@@ -22,14 +22,19 @@ All configuration is via environment variables.
 | `CONFIG_ENCRYPTION_KEY` | no | — | 32-byte key, base64 or hex (`openssl rand -base64 32`). Encrypts stored integration and personal tokens (AES-256-GCM); existing plaintext tokens are encrypted at startup. Once set, the server refuses to start without the same key. To remove or change it, first run `migrate decrypt-secrets` with the current key. Unset: tokens are stored in plaintext (logged as a warning). It is also the legacy fallback for workflow-identity signing |
 | `WORKFLOW_IDENTITY_SIGNING_KEY` | no | `CONFIG_ENCRYPTION_KEY` | Optional dedicated HMAC key for the signed user identity forwarded to the internal workflow executor. It must match the executor value |
 | `ADMIN_USERS` | no | — | Comma-separated list of usernames (or `*`) granted Admin privileges via OAuth proxy |
-| `AUTH_EMAIL_DOMAINS` | no | — | Comma-separated email domains (e.g. `example.com`). When set, a bare name in `ADMIN_USERS` or a Rover export only matches the local part of emails in these domains; exact usernames and full emails still match. When unset, the local part of any domain matches (logged as a warning at startup) |
+| `AUTH_EMAIL_DOMAINS` | no | — | Comma-separated email domains eligible for email local-part matching in `ADMIN_USERS` and IPA username lookups. Exact usernames and full email lookups still work. When unset, local parts from any domain are eligible (logged as a warning at startup) |
 | `DEV_ADMIN_OVERRIDE` | no | `false` | Treat all requests, including unauthenticated ones, as Admin. Local development only; logged as a warning at startup |
 | `AUTH_TEST_MODE` | no | `false` | Bypass forwarded-identity auth for local development (no proxy sidecar needed). Logged as a warning at startup |
 | `AUTH_TEST_EMAIL` | no | `testuser@example.com` | Synthetic identity used when `AUTH_TEST_MODE=true` |
 | `AUTH_TEST_IS_ADMIN` | no | `false` | Grant Admin privileges to synthetic identity when `AUTH_TEST_MODE=true` |
-| `AUTH_TEST_GROUPS` | no | — | Comma-separated Rover groups for the `AUTH_TEST_MODE` identity. Used when no membership file is mounted |
-| `ROVER_GROUPS_CSV` | no | — | Path to one Rover membership CSV, or a directory of them. A Rover export has no group column; the group name is the filename without `.csv`. Reloaded when the files change. Do not commit a real export |
-| `OPERATOR_ROVER_GROUPS` | no | — | Comma-separated Rover groups that can see and update every configured org, including Rover groups. Operators are not platform admins |
+| `AUTH_TEST_GROUPS` | no | — | Extra Rover groups for the `AUTH_TEST_MODE` identity only |
+| `ROVER_LDAP_BIND_DN` | for LDAP | — | Full IPA service-account DN |
+| `ROVER_LDAP_BIND_PASSWORD` | for LDAP | — | IPA service-account password; inject it as a secret |
+| `ROVER_LDAP_BASE_DN` | no | `dc=ipa,dc=redhat,dc=com` | IPA tree root. The user and group containers are derived from it |
+| `ROVER_LDAP_SRV_DOMAIN` | no | `ipa.redhat.com` | Domain for `_ldap._tcp` replica discovery; discovered replicas use StartTLS |
+| `ROVER_LDAP_URLS` | no | — | Ordered comma-separated list of replica URLs overriding SRV. `ldap://` requires StartTLS; `ldaps://` uses implicit TLS |
+| `ROVER_LDAP_CA_BUNDLE_PATH` | no | — | PEM file containing additional trusted LDAP CAs. TLS verifies the certificate and replica hostname |
+| `OPERATOR_ROVER_GROUPS` | no | — | Comma-separated IPA LDAP group common names (`cn`) whose members can see and update every configured org. Operators are not platform admins |
 | `FEDERATION_GATEWAY_URL` | no* | — | Public federation Route URL; an origin without a path uses the default `/federation` path |
 | `FEDERATION_UI_ORIGIN` | no* | — | Public OrgPulse UI origin allowed to frame the federation Route |
 | `FEDERATION_SIGNING_KEY` | no* | — | Base64-encoded 32-byte Ed25519 seed or 64-byte private key used to sign remote-user delegation tokens; generate a seed with `openssl rand -base64 32` |
@@ -142,6 +147,66 @@ make query
 ```
 
 This prints the `/health/ready` response. Use `make query PORT=8080` to target a different port.
+
+### Testing live Rover authorization with IPA
+
+The LDAP service account needs read access to search users by `uid` and `mail` and read their `memberOf`
+attribute.
+
+Use the group's **IPA LDAP common name (`cn`)** in tenant `auth_group` values,
+dashboard `auth_groups`, and `OPERATOR_ROVER_GROUPS`. The name shown in Rover can differ. For example, if Rover shows
+`aisdlc_org_pulse` but the user's `memberOf` includes
+`cn=aisdlcorgpulse,cn=groups,cn=accounts,dc=ipa,dc=redhat,dc=com`, configure
+`aisdlcorgpulse`. Review existing group settings when switching from CSV.
+
+For stage, set both `ROVER_LDAP_BASE_DN=dc=ipa,dc=stage,dc=redhat,dc=com`
+and `ROVER_LDAP_SRV_DOMAIN=ipa.stage.redhat.com`. If DNS discovery is unavailable,
+set `ROVER_LDAP_URLS` to your approved IPA replica URLs.
+
+Run OrgPulse on your workstation so LDAP uses the host's VPN, DNS, and trust store.
+From the repo root, on an isolated local dev machine, start the disposable database
+and mock chart services:
+
+```bash
+# On macOS, start the Podman VM if it is stopped: podman machine start
+dig +short SRV _ldap._tcp.ipa.redhat.com
+podman compose -f compose-dev.yaml up -d --build mysql mock-diagrams
+podman compose -f compose-dev.yaml ps
+```
+
+Once MySQL is healthy, seed it and assign the test team to the LDAP `cn` of a
+group your IPA user belongs to. `seed-test-data` clears configuration in this
+database. Run the following in Bash; replace the example service account, person,
+and group common name:
+
+```bash
+export DASHBOARD_DB_HOST=127.0.0.1 DASHBOARD_DB_PORT=13306
+export DASHBOARD_DB_USER=metricsconfig DASHBOARD_DB_PASSWORD=changeme DASHBOARD_DB_NAME=dashboard
+make migrate
+make seed-test-data
+make build
+
+podman compose -f compose-dev.yaml exec -T mysql \
+  mysql -umetricsconfig -pchangeme dashboard \
+  -e "UPDATE teams SET auth_group = 'your-ipa-group-cn' WHERE id = 'test-team';"
+
+export ROVER_LDAP_BIND_DN='uid=your-service-account,cn=users,cn=accounts,dc=ipa,dc=redhat,dc=com'
+read -rsp 'IPA service-account password: ' ROVER_LDAP_BIND_PASSWORD; printf '\n'
+export ROVER_LDAP_BIND_PASSWORD
+# If your workstation does not already trust the IPA CA:
+# export ROVER_LDAP_CA_BUNDLE_PATH=/absolute/path/to/ipa-ca.pem
+
+AUTH_EMAIL_DOMAINS=redhat.com AUTH_TEST_MODE=true AUTH_TEST_EMAIL=your-uid@redhat.com \
+  AUTH_TEST_IS_ADMIN=false DEV_ADMIN_OVERRIDE=false AUTH_TEST_GROUPS= \
+  ADMIN_USERS= OPERATOR_ROVER_GROUPS= PORT=9090 ./bin/orgpulse
+```
+
+Open <http://localhost:9090> or run `curl -fsS http://localhost:9090/api/teams`
+in another terminal. A member should see `test-team`. Restart with an IPA user outside
+the group and verify that `test-team` disappears. If access is unexpectedly empty,
+check the server logs and verify that the bind account can read the test user's
+`memberOf` attribute. Stop the app with Ctrl+C and use `make dev-down` to stop the
+Compose services.
 
 ### Seeing real data on the dashboard
 

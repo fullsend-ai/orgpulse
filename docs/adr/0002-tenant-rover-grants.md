@@ -8,15 +8,15 @@ Accepted (2026-10-27)
 
 SSO (`X-Forwarded-User` / `X-Forwarded-Email`) proves who the caller is. It does not say which organization, product, or team they may see. Each org, product, and team already stores a Rover group in `auth_group`. The onboarding wizards collect that value. Until this change, the assembled config endpoints and the live workflow routes returned data for every team.
 
-A live Rover API client is follow-up work. The first deployment can use a membership file exported from Rover.
+The initial deployment used a membership file exported from Rover. IPA LDAP now supplies live memberships.
 
 ## Decision
 
-Membership for this release is the path in `ROVER_GROUPS_CSV`: one CSV, or a directory of Rover exports. Rover exports one group per file and does not include a group column; the group name is the filename with `.csv` removed. A file that already has a group column still uses that column. The process loads the path at startup and reloads it when a file's size or modification time changes, or when a file is added or removed. A file that cannot be parsed contributes no memberships. An unreadable path grants no tenant access. A real export is mounted beside the process and is not committed. Tests use a fake fixture in the Rover shape.
+The `Directory` looks up the forwarded username (IPA `uid`), exact email (`mail`), or the email local part (`uid`) allowed by `AUTH_EMAIL_DOMAINS`, in that order. It uses the first unique account found and reads the group names from its `memberOf` DNs under `cn=groups,cn=accounts` in the configured IPA tree.
 
-The CSV is behind a `Directory` interface (`Groups(user) []string`). Grant matching does not know whether the groups came from a file or, later, from Rover.
+Lookups use a service-account bind over verified TLS. By default IPA replicas are discovered through DNS SRV; operators can configure a list of servers instead. Each grant resolution uses a bounded lookup without caching memberships. See [local testing and configuration](../../README.md#testing-live-rover-authorization-with-ipa).
 
-Matching is case-insensitive. The value stored in `auth_group` must be the Rover group name. A blank `auth_group` matches nobody. An unknown user, a missing CSV row, or a file that cannot be read gets no tenant access.
+Matching is case-insensitive. Use the group's IPA LDAP common name (`cn`) in `auth_group` and `OPERATOR_ROVER_GROUPS`. The common name can differ from the name displayed in Rover or used in a CSV export. A blank `auth_group` matches nobody. An unknown or ambiguous user or a failed LDAP lookup receives no directory-based grants.
 
 - A team group sees that team. Parent org and product names stay visible so the person can navigate. Sibling teams and product or org aggregate dashboards stay hidden.
 - A product group sees that product and every team in it, including the product aggregate.
@@ -25,7 +25,7 @@ Matching is case-insensitive. The value stored in `auth_group` must be the Rover
 - `OPERATOR_ROVER_GROUPS` sees every configured org and can change Rover groups there. Operators are not platform admins.
 - `ADMIN_USERS`, `DEV_ADMIN_OVERRIDE`, and `is_admin` API keys remain a full bypass.
 - A non-admin API key is tenant-scoped only when `scoped_user` is set. Otherwise it sees no tenant data.
-- `AUTH_TEST_GROUPS` supplies groups for `AUTH_TEST_MODE` so local development does not need a file.
+- `AUTH_TEST_GROUPS` supplies extra groups for `AUTH_TEST_MODE` so local development can work offline.
 
 Contact email remains the owner of subscriptions and alerts. It does not grant visibility. Deletes of orgs, products, and teams stay admin-only.
 
@@ -33,4 +33,4 @@ Live workflow routes authenticate and reject a metric body unless every reposito
 
 ## Consequences
 
-Phase 2 roles (contributor, manager, org leader, custom views) and a Rover API client are out of this change. Replacing the CSV means implementing `Directory`; the grant rules stay the same.
+Membership changes take effect when the IPA replica used for the next lookup reflects them. An IPA outage temporarily removes directory-based access; platform administrator access remains available.

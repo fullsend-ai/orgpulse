@@ -29,8 +29,8 @@ API keys are managed via the `/api/v1/keys` endpoints (admin only). To bootstrap
 | Role | Authentication Mechanism | Permissions & Scope |
 |------|--------------------------|---------------------|
 | **Admin** | `X-Forwarded-User` matched in `ADMIN_USERS` list (or `*`), `DEV_ADMIN_OVERRIDE=true`, or Admin API Key (`is_admin: true`) | Full unrestricted read/write access to all global orgs, products, teams, dashboards, sources, config, workflows, queries, scripts, API keys, and all users' alerts & subscriptions. |
-| **Operator** | Rover group listed in `OPERATOR_ROVER_GROUPS` | Sees every configured org, product, and team, and can update those records including Rover groups. Not a platform admin: workflow editing, the SQL console, API keys, and deletes stay admin-only. |
-| **Contributor / Viewer** | `X-Forwarded-User` present (not in `ADMIN_USERS`) or a non-admin API key with `scoped_user` set | Reads and updates only the orgs, products, and teams whose `auth_group` matches a Rover group from `ROVER_GROUPS_CSV`. A team group sees that team; a product group sees that product and its teams; an org group sees that org. Parent names stay visible so a team member can navigate. Objects outside the grant are `404`. A non-admin API key with no `scoped_user` sees no tenant data. Self-service read/write access to own subscriptions and alerts stays scoped to the forwarded email. |
+| **Operator** | IPA LDAP group common name (`cn`) listed in `OPERATOR_ROVER_GROUPS` | Sees every configured org, product, and team, and can update those records including Rover groups. Not a platform admin: workflow editing, the SQL console, API keys, and deletes stay admin-only. |
+| **Contributor / Viewer** | Forwarded SSO identity (not in `ADMIN_USERS`) or a non-admin API key with `scoped_user` set | Reads and updates only the orgs, products, and teams whose `auth_group` matches the IPA LDAP `cn` of one of their groups. A team group sees that team; a product group sees that product and its teams; an org group sees that org. Parent names stay visible so a team member can navigate. Objects outside the grant are `404`. A non-admin API key with no `scoped_user` sees no tenant data. Self-service read/write access to own subscriptions and alerts stays scoped to the forwarded email. |
 | **Anonymous** | None (direct unauthenticated access) | Read-only access to `/health/live`, `/health/ready`, and `/metrics`, plus embedded frontend static assets. Assembled config, `/api/v1/*`, and live workflow execution are rejected with `401 Unauthorized`. |
 
 ### Current User Identity
@@ -559,7 +559,8 @@ and `PUT /api/v1/federated-dashboards/{id}`. A target requires `upstream_url`,
 `audience`, and a `bearer_token` on initial configuration. The API never returns
 the bearer token; it reports only `has_bearer_token`.
 
-`auth_groups` is an optional array of one or more authorization-group names.
+`auth_groups` is an optional array of one or more IPA LDAP group common names
+(`cn`), which can differ from the names displayed in Rover.
 When configured, only group members, operators, and administrators can see or
 open the federated dashboard. The optional `icon` uses the same icon names as
 other dashboards; when omitted, the default dashboard icon is shown.

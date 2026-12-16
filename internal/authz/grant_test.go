@@ -1,6 +1,9 @@
 package authz
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func sampleTree() Tree {
 	return Tree{
@@ -109,14 +112,10 @@ func TestGrantHasAnyGroup(t *testing.T) {
 	}
 }
 
-func TestUnionDirectory(t *testing.T) {
-	dir := Union(
-		MapDirectory{"ada": {"a"}},
-		MapDirectory{"ada": {"A", "b"}},
-		nil,
-	)
-	groups := dir.Groups("Ada")
-	if len(groups) != 2 || groups[0] != "a" || groups[1] != "b" {
-		t.Fatalf("groups = %v", groups)
+func TestMapDirectoryMatchesFirstIdentity(t *testing.T) {
+	dir := MapDirectory{"ada": {"a"}, "ada@example.com": {"b"}}
+	groups, err := dir.Groups(t.Context(), "unknown", "Ada", "ada@example.com")
+	if err != nil || !slices.Equal(groups, []string{"a"}) {
+		t.Fatalf("groups = %v, err = %v", groups, err)
 	}
 }

@@ -55,7 +55,7 @@ function parseDiagrams(raw: string): DiagramConfig[] {
 function authGroupsFromConfig(config: unknown): string {
   if (!config || typeof config !== 'object' || Array.isArray(config)) return ''
   const groups = (config as { auth_groups?: unknown }).auth_groups
-  return Array.isArray(groups) && groups.every(group => typeof group === 'string') ? groups.join(', ') : ''
+  return Array.isArray(groups) && groups.every(group => typeof group === 'string') ? groups.join('\n') : ''
 }
 
 function configWithoutAuthGroups(config: unknown): unknown {
@@ -65,7 +65,7 @@ function configWithoutAuthGroups(config: unknown): unknown {
 }
 
 function withAuthGroups(config: unknown, authGroups: string): unknown {
-  const groups = authGroups.split(',').map(group => group.trim()).filter(Boolean)
+  const groups = authGroups.split('\n').map(group => group.trim()).filter(Boolean)
   if (config && typeof config === 'object' && !Array.isArray(config) && Object.prototype.hasOwnProperty.call(config, 'auth_groups')) {
     throw new Error('Use the Authorized Groups field instead of config.auth_groups')
   }
@@ -75,7 +75,7 @@ function withAuthGroups(config: unknown, authGroups: string): unknown {
     return Object.keys(rest).length > 0 ? rest : undefined
   }
   if (config !== undefined && (!config || typeof config !== 'object' || Array.isArray(config))) {
-    throw new Error('System dashboard config must be a JSON object when authorized groups are set')
+    throw new Error('Dashboard config must be a JSON object when authorized groups are set')
   }
   return { ...(config as Record<string, unknown> | undefined), auth_groups: groups }
 }
@@ -96,7 +96,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     try {
       const data = await adminApi<Dashboard[]>(
         'GET',
-        `/api/v1/dashboards?owner_type=${t}&owner_id=${encodeURIComponent(i.trim())}`,
+        `/api/v1/admin/dashboards?owner_type=${t}&owner_id=${encodeURIComponent(i.trim())}`,
       )
       setItems(data)
     } catch (e) {
@@ -168,7 +168,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
           <label>Category<input value={fCategory} onChange={e => setFCategory(e.target.value)} placeholder="Folder name for sidebar grouping" /></label>
            {fType === 'external' && <label>External URL<input type="url" value={fExternalURL} onChange={e => setFExternalURL(e.target.value)} placeholder="https://dashboard.example.com" required /></label>}
            {fType === 'federated' && <p className="adm-modal-text">Configure the target URL, audience, bearer token, and view under <strong>Admin → Federated Dashboards</strong> after creating this dashboard.</p>}
-          {systemOnly && fType !== 'federated' && <><label>Authorized Groups (optional)<input value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder="group-a, group-b" /></label><small>Comma-separated groups. When set, only members can see and open this dashboard.</small></>}
+           {fType !== 'federated' && <><label>Authorized Groups (optional)<textarea className="adm-input" value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder={'group-a\ngroup-b'} rows={3} aria-describedby="add-dashboard-auth-groups-help" /></label><small id="add-dashboard-auth-groups-help">One group per line; commas are part of a group name. When set, only members can see and open this dashboard.</small></>}
            {fType !== 'external' && fType !== 'federated' && <><label>Config (JSON, optional)</label><textarea className="adm-code-textarea" value={fConfig} onChange={e => setFConfig(e.target.value)} rows={8} placeholder={fType === 'jira-table' ? '{"variables":{"assignee":"currentUser()"},"tabs":[...]}' : undefined} /></>}
           {fType !== 'external' && fType !== 'federated' && fType !== 'jira-table' && <>
             <label htmlFor="add-dashboard-diagrams">Diagrams (JSON)</label>
@@ -205,7 +205,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
                 } else {
                   try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
                 }
-                if (systemOnly && type !== 'federated') config = withAuthGroups(config, authGroups)
+                if (type !== 'federated') config = withAuthGroups(config, authGroups)
                 await adminApi('POST', '/api/v1/dashboards', {
                   owner_type: dashOwnerType, owner_id: dashOwnerId,
                   dashboard_id: dashboardId, type, title,
@@ -230,7 +230,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
   const openEdit = async (d: Dashboard) => {
     let full: Dashboard
     try {
-      full = await adminApi<Dashboard>('GET', `/api/v1/dashboards/${d.auto_id}`)
+      full = await adminApi<Dashboard>('GET', `/api/v1/admin/dashboards/${d.auto_id}`)
     } catch (e) {
       if (!(e instanceof AuthError)) toast(e instanceof Error ? e.message : 'Failed', 'error')
       return
@@ -246,7 +246,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
     let jiraProject = full.jira_project || ''
     let icon = full.icon || ''
     let category = full.category || ''
-    let configJson = full.config === undefined ? '' : JSON.stringify(systemOnly ? configWithoutAuthGroups(full.config) : full.config, null, 2)
+    let configJson = full.config === undefined ? '' : JSON.stringify(configWithoutAuthGroups(full.config), null, 2) ?? ''
     let externalURL = full.type === 'external' && full.config && typeof full.config === 'object' && !Array.isArray(full.config)
       ? String((full.config as { url?: unknown }).url || '')
       : ''
@@ -297,7 +297,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
               />
             </>
           )}
-          {systemOnly && fType !== 'federated' && <><label>Authorized Groups (optional)<input value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder="group-a, group-b" /></label><small>Comma-separated groups. When set, only members can see and open this dashboard.</small></>}
+          {fType !== 'federated' && <><label>Authorized Groups (optional)<textarea className="adm-input" value={fAuthGroups} onChange={e => setFAuthGroups(e.target.value)} placeholder={'group-a\ngroup-b'} rows={3} aria-describedby="edit-dashboard-auth-groups-help" /></label><small id="edit-dashboard-auth-groups-help">One group per line; commas are part of a group name. When set, only members can see and open this dashboard.</small></>}
           {!systemOnly && <label>Chat URL<input value={fChatUrl} onChange={e => setFChatUrl(e.target.value)} /></label>}
           <label>AI Analytics URL<input value={fAiUrl} onChange={e => setFAiUrl(e.target.value)} /></label>
           {!systemOnly && <label>Default Source<input value={fDefaultSrc} onChange={e => setFDefaultSrc(e.target.value)} /></label>}
@@ -337,7 +337,7 @@ export default function DashboardsPanel({ systemOnly = false }: { systemOnly?: b
                 try { config = configJson.trim() ? JSON.parse(configJson) : undefined } catch { toast('Invalid config JSON', 'error'); return }
               }
               try {
-                if (systemOnly && type !== 'federated') config = withAuthGroups(config, authGroups)
+                if (type !== 'federated') config = withAuthGroups(config, authGroups)
               } catch (error) {
                 toast(error instanceof Error ? error.message : 'Invalid authorized groups', 'error')
                 return

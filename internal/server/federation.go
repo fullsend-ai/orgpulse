@@ -367,9 +367,6 @@ func canReadDashboard(grant authz.Grant, dashboard *database.DashboardRow) bool 
 	if !canReadOwner(grant, dashboard.OwnerType, dashboard.OwnerID) {
 		return false
 	}
-	if dashboard.Type != "federated" && dashboard.OwnerType != "system" {
-		return true
-	}
 	groups, valid := dashboardAuthorizationGroups(dashboard.Config)
 	if !valid {
 		return false

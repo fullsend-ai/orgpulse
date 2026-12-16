@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strconv"
+	"strings"
 )
 
 type sourceKey struct {
@@ -490,12 +491,7 @@ func (s *MySQLStore) loadDashboards(ctx context.Context, ownerType string) (map[
 		); err != nil {
 			return nil, err
 		}
-		var access struct {
-			AuthGroups []string `json:"auth_groups"`
-		}
-		if json.Unmarshal(config, &access) == nil {
-			r.dash.AuthGroups = access.AuthGroups
-		}
+		r.dash.AuthGroups, r.dash.AuthGroupsValid = dashboardAuthGroups(config)
 		autoIDs[r.autoID] = len(dashes)
 		dashes = append(dashes, r)
 	}
@@ -514,6 +510,27 @@ func (s *MySQLStore) loadDashboards(ctx context.Context, ownerType string) (map[
 		m[r.ownerID] = append(m[r.ownerID], r.dash)
 	}
 	return m, nil
+}
+
+func dashboardAuthGroups(config []byte) ([]string, bool) {
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(config, &raw) != nil {
+		return nil, true
+	}
+	value, ok := raw["auth_groups"]
+	if !ok || string(value) == "null" {
+		return nil, true
+	}
+	var groups []string
+	if json.Unmarshal(value, &groups) != nil || len(groups) > 50 {
+		return nil, false
+	}
+	for _, group := range groups {
+		if group = strings.TrimSpace(group); group == "" || len(group) > 128 {
+			return nil, false
+		}
+	}
+	return groups, true
 }
 
 func (s *MySQLStore) loadDiagrams(ctx context.Context, dashes []dashRow, autoIDs map[int]int) error {

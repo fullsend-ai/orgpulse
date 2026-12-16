@@ -47,7 +47,7 @@ func (a *Authorizer) allowsSystemFullsendWorkflow(ctx context.Context, grant aut
 	return false, nil
 }
 
-func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, workflowName string) (bool, error) {
+func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, grant authz.Grant, teamID, workflowName string) (bool, error) {
 	switch workflowName {
 	case "aisdlcstationcostsoverview", "aisdlcstationcostsbymodel", "aisdlcstationcostsruns", "aisdlcstationcostsovertime":
 	default:
@@ -60,6 +60,9 @@ func (a *Authorizer) allowsStationUsageWorkflow(ctx context.Context, teamID, wor
 	for _, dashboard := range dashboards {
 		if dashboard.DashboardID != "aisdlc-station-costs" {
 			continue
+		}
+		if !canReadDashboard(grant, &dashboard) {
+			return false, nil
 		}
 		for _, diagram := range dashboard.Diagrams {
 			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/"+workflowName) {
@@ -84,7 +87,7 @@ func isRFEJourneyWorkflow(name string) bool {
 	return false
 }
 
-func (a *Authorizer) allowsRFEJourneyWorkflow(ctx context.Context, teamID, workflowName string) (bool, error) {
+func (a *Authorizer) allowsRFEJourneyWorkflow(ctx context.Context, grant authz.Grant, teamID, workflowName string) (bool, error) {
 	if !isRFEJourneyWorkflow(workflowName) {
 		return false, nil
 	}
@@ -95,6 +98,9 @@ func (a *Authorizer) allowsRFEJourneyWorkflow(ctx context.Context, teamID, workf
 	for _, dashboard := range dashboards {
 		if dashboard.DashboardID != "rfe-journey" {
 			continue
+		}
+		if !canReadDashboard(grant, &dashboard) {
+			return false, nil
 		}
 		for _, diagram := range dashboard.Diagrams {
 			if strings.HasSuffix(strings.TrimRight(diagram.Endpoint, "/"), "/aisdlcrfejourney") {

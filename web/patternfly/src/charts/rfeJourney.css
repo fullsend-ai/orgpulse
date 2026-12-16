@@ -56,7 +56,7 @@
 .rfe-journey__tabs button:last-child { border-radius: 0 4px 4px 0; }
 .rfe-journey__tabs button[aria-pressed="true"] { position: relative; z-index: 1; background: #dce8f8; }
 .rfe-journey__stage-filter select { min-width: 9.5rem; }
-.rfe-journey__table-wrap { max-height: 25.5rem; overflow: auto; scrollbar-color: #8797ad #eef2f7; scrollbar-width: thin; }
+.rfe-journey__table-wrap { overflow: auto; scrollbar-color: #8797ad #eef2f7; scrollbar-width: thin; }
 .rfe-journey__table-wrap::-webkit-scrollbar { width: .65rem; height: .65rem; }
 .rfe-journey__table-wrap::-webkit-scrollbar-thumb { background: #8797ad; border: 2px solid #eef2f7; border-radius: .4rem; }
 .rfe-journey__table-wrap::-webkit-scrollbar-track { background: #eef2f7; }
@@ -89,8 +89,15 @@
 .rfe-journey__now-marker[data-state="epic"] { background: #8797ad; }
 .rfe-journey__now-marker[data-state="test_plan"] { background: #91a1ff; border-color: #91a1ff; }
 .rfe-journey__now-marker[data-state="epic_and_test_plan"] { background: linear-gradient(90deg, #8797ad 50%, #91a1ff 50%); }
-/* Keep the scroll viewport aligned with seven complete standard-height rows. */
-.rfe-journey__table-wrap { box-sizing: border-box; max-height: 402px; }
+/* Show up to twelve standard-height rows before scrolling. */
+.rfe-journey__table-wrap { box-sizing: border-box; max-height: 614px; }
+.lightbox-body .rfe-journey__filters,
+.lightbox-body .rfe-journey__table-wrap,
+.lightbox-body .rfe-journey__footer { max-width: none; }
+.lightbox-body .rfe-journey__table-wrap { max-height: max(20rem, calc(96vh - 13rem)); }
+.lightbox-body .rfe-journey__ticket-col { width: 20%; }
+.lightbox-body .rfe-journey__stage-col { width: 12%; }
+.lightbox-body .rfe-journey__now-col { width: 20%; }
 .rfe-journey thead tr { height: 36px; }
 .rfe-journey tbody tr { height: 48px; }
 .rfe-journey tbody td { padding-top: .45rem; padding-bottom: .45rem; }

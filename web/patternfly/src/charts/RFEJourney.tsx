@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { assessmentVerdictText, compareJourneyEvidenceOrder, formatBatchDuration, groupJourneyEpics, hasTestPlanLabel, journeyCurrentStage, journeyEvidenceStage, journeyItems, journeyMarkerVisual, lifecycleStatus, lifecycleText, replaceCompletedIssues, strategyJiraText, type JiraEvidenceState, type LifecycleStage, type LifecycleStatus, type StrategyJiraEvidence, type JourneyAssessmentCount, type JourneyEpicRow, type JourneyEvidenceStage, type JourneyItem, type JourneyItemRow, type JourneyLinkRow, type JourneyObservationRow } from './rfeJourneyModel'
+import { assessmentVerdictText, compareJourneyEvidenceOrder, formatBatchDuration, groupJourneyEpics, hasTestPlanLabel, journeyCurrentStage, journeyEvidenceStage, journeyRecordedEvidenceStage, journeyItems, journeyMarkerVisual, lifecycleStatus, lifecycleText, replaceCompletedIssues, strategyJiraText, type JiraEvidenceState, type LifecycleStage, type LifecycleStatus, type StrategyJiraEvidence, type JourneyAssessmentCount, type JourneyEpicRow, type JourneyEvidenceStage, type JourneyItem, type JourneyItemRow, type JourneyLinkRow, type JourneyObservationRow } from './rfeJourneyModel'
 import { tabWrapTarget } from './rfeJourneyFocus'
 import { Portal } from '../Portal'
 import { fetchDiagramData } from '../api'
@@ -76,9 +76,11 @@ async function fetchJiraBatches(
     try {
       const response = await fetchDiagramData(endpoint, { ...body, issue_keys: batch }, signal) as { type?: string; data?: { issues?: JiraIssue[]; complete?: boolean; unavailable?: boolean } }
       if (response.type !== expectedType || !Array.isArray(response.data?.issues)) throw new Error('Invalid response')
-      issues.push(...response.data.issues.filter(issue => jiraMatchesInstance(issue, sourceInstance)))
       if (response.data.unavailable === true || response.data.complete !== true) failedKeys.push(...batch)
-      else completedKeys.push(...batch)
+      else {
+        issues.push(...response.data.issues.filter(issue => jiraMatchesInstance(issue, sourceInstance)))
+        completedKeys.push(...batch)
+      }
     } catch {
       // Other batches may still return accessible issues.
       failedKeys.push(...batch)
@@ -292,12 +294,11 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
   const [jiraFailedKeys, setJiraFailedKeys] = useState<string[]>([])
   const [epicJiraFailedKeys, setEpicJiraFailedKeys] = useState<string[]>([])
   const [epicJiraLoading, setEpicJiraLoading] = useState(false)
-  const [tableRetried, setTableRetried] = useState(false)
   const [detailRetried, setDetailRetried] = useState(false)
-  const tableNoticeRef = useRef<HTMLDivElement>(null)
   const detailNoticeRef = useRef<HTMLDivElement>(null)
-  const tableRetryFocusRef = useRef(false)
   const detailRetryFocusRef = useRef(false)
+  const tableJiraRef = useRef<Record<string, JiraIssue>>({})
+  const detailCompletedDuringTableRef = useRef(new Set<string>())
   const tableJiraAbortRef = useRef<AbortController | null>(null)
   const detailJiraAbortRef = useRef<AbortController | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -367,7 +368,7 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
     if (selected) closeRef.current?.focus()
     else triggerRef.current?.focus()
   }, [selected])
-  function loadTableJira(groups: Array<[string, string[]]>, previous: Record<string, JiraIssue>) {
+  function loadTableJira(groups: Array<[string, string[]]>) {
     if (!requestBody) return
     tableJiraAbortRef.current?.abort()
     const controller = new AbortController()
@@ -378,20 +379,28 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
       return { instance, ...result }
     })).then(results => {
       if (controller.signal.aborted) return
-      const merged = { ...previous }
+      const merged = { ...tableJiraRef.current }
       for (const { instance, issues, completedKeys } of results) {
-        for (const key of completedKeys) delete merged[JSON.stringify([instance, key.toUpperCase()])]
-        for (const issue of issues) merged[JSON.stringify([instance, issue.key.toUpperCase()])] = issue
+        for (const key of completedKeys) {
+          const scopedKey = JSON.stringify([instance, key.toUpperCase()])
+          if (!detailCompletedDuringTableRef.current.has(scopedKey)) delete merged[scopedKey]
+        }
+        for (const issue of issues) {
+          const scopedKey = JSON.stringify([instance, issue.key.toUpperCase()])
+          if (!detailCompletedDuringTableRef.current.has(scopedKey)) merged[scopedKey] = issue
+        }
       }
+      tableJiraRef.current = merged
       setTableJira(merged)
-      setTableJiraFailed(results.filter(result => result.failedKeys.length > 0).map(({ instance, failedKeys }) => ({ instance, keys: failedKeys })))
+      setTableJiraFailed(results.map(({ instance, failedKeys }) => ({ instance, keys: failedKeys.filter(key => !detailCompletedDuringTableRef.current.has(JSON.stringify([instance, key.toUpperCase()]))) })).filter(result => result.keys.length > 0))
       setTableJiraLoading(false)
     })
   }
   useEffect(() => {
     setTableJira({})
+    tableJiraRef.current = {}
+    detailCompletedDuringTableRef.current = new Set()
     setTableJiraFailed([])
-    setTableRetried(false)
     if (!requestBody) { setTableJiraLoading(false); return }
     const groups = new Map<string, Set<string>>()
     for (const entry of entries) {
@@ -401,7 +410,7 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
         groups.get(strategy.sourceInstance)!.add(strategy.key)
       }
     }
-    loadTableJira([...groups].map(([instance, keys]) => [instance, [...keys]]), {})
+    loadTableJira([...groups].map(([instance, keys]) => [instance, [...keys]]))
     return () => tableJiraAbortRef.current?.abort()
   }, [entries, requestKey])
   function loadDetailJira(item: JourneyItem, keys: { jira: string[]; epic: string[] }, previous: { jira: JiraIssue[]; epic: JiraIssue[] }) {
@@ -416,6 +425,21 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
         if (controller.signal.aborted) return
         setJiraIssues(replaceCompletedIssues(previous.jira, issues, completedKeys))
         setJiraFailedKeys(failedKeys)
+        const strategyKeys = new Set((item.kind === 'strategy' ? [item] : item.strategies).map(strategy => strategy.key.toUpperCase()))
+        const completedStrategies = completedKeys.filter(key => strategyKeys.has(key.toUpperCase()))
+        if (completedStrategies.length > 0) {
+          const scopedKeys = new Set(completedStrategies.map(key => JSON.stringify([item.sourceInstance, key.toUpperCase()])))
+          for (const key of scopedKeys) detailCompletedDuringTableRef.current.add(key)
+          const merged = { ...tableJiraRef.current }
+          for (const key of scopedKeys) delete merged[key]
+          for (const issue of issues) {
+            const key = JSON.stringify([item.sourceInstance, issue.key.toUpperCase()])
+            if (scopedKeys.has(key)) merged[key] = issue
+          }
+          tableJiraRef.current = merged
+          setTableJira(merged)
+          setTableJiraFailed(previousFailed => previousFailed.map(group => ({ ...group, keys: group.keys.filter(key => !scopedKeys.has(JSON.stringify([group.instance, key.toUpperCase()]))) })).filter(group => group.keys.length > 0))
+        }
         setJiraLoading(false)
       })
     fetchJiraBatches('/workflows/production/aisdlcrfejourneyepicjira', keys.epic, requestBody, controller.signal, 'rfe-epic-jira-evidence', item.sourceInstance)
@@ -433,12 +457,17 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
     setEpicJiraFailedKeys([])
     setEpicJiraLoading(false)
     setDetailRetried(false)
+    detailRetryFocusRef.current = false
     if (!selected || !requestBody) { setJiraLoading(false); return }
-    const epics = selected.kind === 'strategy' ? selected.epics : selected.strategies.flatMap(strategy => strategy.epics)
+    const strategies = selected.kind === 'strategy' ? [selected] : selected.strategies
+    const epics = strategies.flatMap(strategy => strategy.epics)
+    const cached = strategies.map(strategy => tableJiraRef.current[JSON.stringify([strategy.sourceInstance, strategy.key.toUpperCase()])]).filter((issue): issue is JiraIssue => !!issue)
+    const cachedKeys = new Set(cached.map(issue => issue.key.toUpperCase()))
+    setJiraIssues(cached)
     loadDetailJira(selected, {
-      jira: [...new Set([selected.key, ...selected.strategies.map(strategy => strategy.key)])],
+      jira: [...new Set([selected.key, ...selected.strategies.map(strategy => strategy.key)])].filter(key => !cachedKeys.has(key.toUpperCase())),
       epic: [...new Set(epics.map(row => row.recorded_jira_key).filter((key): key is string => !!key))],
-    }, { jira: [], epic: [] })
+    }, { jira: cached, epic: [] })
     return () => detailJiraAbortRef.current?.abort()
   }, [selected, requestKey])
   const tableJiraFailedKeys = new Set(tableJiraFailed.flatMap(({ instance, keys }) => keys.map(key => JSON.stringify([instance, key.toUpperCase()]))))
@@ -446,23 +475,12 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
     const linked = item.kind === 'strategy' ? [item] : item.strategies
     return linked.some(strategy => tableJiraFailedKeys.has(JSON.stringify([strategy.sourceInstance, strategy.key.toUpperCase()])))
   }
-  function retryTableJira() {
-    if (tableJiraLoading) return
-    tableRetryFocusRef.current = true
-    setTableRetried(true)
-    loadTableJira(tableJiraFailed.map(({ instance, keys }) => [instance, keys]), tableJira)
-  }
   function retryDetailJira() {
     if (!selected || jiraLoading || epicJiraLoading) return
     detailRetryFocusRef.current = true
     setDetailRetried(true)
     loadDetailJira(selected, { jira: jiraFailedKeys, epic: epicJiraFailedKeys }, { jira: jiraIssues, epic: epicJiraIssues })
   }
-  useEffect(() => {
-    if (tableJiraLoading || !tableRetryFocusRef.current) return
-    tableRetryFocusRef.current = false
-    if (tableJiraFailed.length === 0) tableNoticeRef.current?.focus()
-  }, [tableJiraLoading, tableJiraFailed])
   useEffect(() => {
     if (jiraLoading || epicJiraLoading || !detailRetryFocusRef.current) return
     detailRetryFocusRef.current = false
@@ -512,24 +530,34 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
     return journeyMarkerVisual(item.kind, stage, recorded, journeyCurrentStage(item.assessmentCount > 0, labelsFor(item, source)))
   }
   const matchingTypeAndSearch = entries.filter(row => (kind === 'all' || row.kind === kind) && row.key.toLowerCase().includes(search.trim().toLowerCase()))
-  const filtered = matchingTypeAndSearch.map(item => ({ item, stage: currentStage(item) }))
+  const filtered = matchingTypeAndSearch.map(item => ({ item, stage: currentStage(item), recordedStage: journeyRecordedEvidenceStage(item.assessmentCount > 0, labelsFor(item), hasStageEvidence(item, 'Epic')) }))
     .filter(row => stageFilter === 'all' || row.stage === stageFilter)
-    .sort(compareJourneyEvidenceOrder).map(row => row.item)
+    .sort((a, b) => compareJourneyEvidenceOrder(
+      { item: a.item, stage: a.recordedStage },
+      { item: b.item, stage: b.recordedStage },
+    )).map(row => row.item)
   useEffect(() => {
-    function fitRows() {
+    function updateScrollability() {
       const wrapper = tableRef.current
-      const table = wrapper?.querySelector('table')
-      if (!wrapper || !table) return
-      const top = table.getBoundingClientRect().top
-      const rows = [...table.querySelectorAll('tbody tr')]
-      const visible = rows.filter(row => row.getBoundingClientRect().bottom - top <= 400)
-      const bottom = visible[visible.length - 1]?.getBoundingClientRect().bottom
-      wrapper.style.maxHeight = bottom === undefined ? '402px' : `${bottom - top + 2}px`
+      if (!wrapper) return
+      wrapper.style.removeProperty('max-height')
+      const maxHeight = Number.parseFloat(window.getComputedStyle(wrapper).maxHeight)
+      const table = wrapper.querySelector('table')
+      if (table && Number.isFinite(maxHeight)) {
+        const top = table.getBoundingClientRect().top
+        const rows = [...table.querySelectorAll('tbody tr')]
+        const visible = rows.filter(row => row.getBoundingClientRect().bottom - top + 2 <= maxHeight)
+        const bottom = visible[visible.length - 1]?.getBoundingClientRect().bottom
+        if (bottom !== undefined) wrapper.style.maxHeight = `${bottom - top + 2}px`
+      }
       setTableCanScroll(wrapper.scrollHeight > wrapper.clientHeight + 1)
     }
-    fitRows()
-    window.addEventListener('resize', fitRows)
-    return () => window.removeEventListener('resize', fitRows)
+    updateScrollability()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateScrollability)
+    const table = tableRef.current?.querySelector('table')
+    if (table) observer?.observe(table)
+    window.addEventListener('resize', updateScrollability)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', updateScrollability) }
   }, [kind, search, stageFilter, limit, tableJiraLoading, filtered.length])
   const stageCounts: Record<JourneyEvidenceStage, number> = { epic: 0, test_plan: 0, epic_and_test_plan: 0, signed: 0, strategy: 0, rfe: 0, unknown: 0 }
   matchingTypeAndSearch.forEach(item => { stageCounts[currentStage(item)]++ })
@@ -544,24 +572,20 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
   const onStrategy = strategies.length === 1 ? ` on ${strategies[0].key}` : ''
   const lifecycleSummary = (stage: LifecycleStage) => {
     const status = lifecycleStatuses[stage]
-    return status === 'recorded' || status === 'absent' ? `${lifecycleText(status, stage)}${onStrategy}` : lifecycleText(status, stage)
+    return status === 'failed' ? 'Status unavailable' : status === 'recorded' || status === 'absent' ? `${lifecycleText(status, stage)}${onStrategy}` : lifecycleText(status, stage)
   }
   const detailJiraBusy = jiraLoading || epicJiraLoading
   const detailJiraFailedAny = jiraFailedKeys.length > 0 || epicJiraFailedKeys.length > 0
   const detailJiraMessage = detailJiraBusy ? (detailRetried ? 'Retrying Jira check…' : '')
-    : jiraFailedKeys.length > 0 ? 'Jira information unavailable: the Jira check failed or was incomplete. Showing recorded evidence only.'
-    : epicJiraFailedKeys.length > 0 ? 'Epic Jira details unavailable: the Jira check failed or was incomplete. Recorded Epic evidence is still shown.'
+    : detailJiraFailedAny ? 'Jira details couldn’t be loaded.'
     : detailRetried ? 'Jira information loaded.' : ''
-  const tableJiraMessage = tableJiraLoading ? (tableRetried ? 'Retrying Jira check…' : '')
-    : tableJiraFailed.length > 0 ? 'Jira information unavailable for some tickets. Showing recorded evidence only; stages marked “Jira check failed” are unknown, not missing.'
-    : tableRetried ? 'Jira information loaded.' : ''
   const noLinkedStrategy = strategies.length === 0
   // Stages with nothing to expand are shown as plain headings.
   const isStaticStage = (stage: Stage) => stage === 'RFE' || (noLinkedStrategy && (stage === 'Strategy' || stage === 'Sign-off' || stage === 'Test plan')) || (stage === 'Epic' && epicGroups.length === 0) || ((stage === 'Sign-off' || stage === 'Test plan') && lifecycleStatuses[stage] !== 'recorded' && lifecycleStatuses[stage] !== 'mixed')
   function detailStageSummary(stage: Stage): string {
     if (!selected) return ''
     if (stage === 'Sign-off' || stage === 'Test plan') return lifecycleSummary(stage)
-    if (stage === 'Strategy' && selected.kind === 'strategy') return markerDescription(selected, stage, detailSource)
+    if (stage === 'Strategy' && selected.kind === 'strategy') return jiraStateFor(detailSource, selected) === 'failed' ? 'Strategy recorded' : markerDescription(selected, stage, detailSource)
     if (stage === 'Strategy' && strategies.length === 1) return `Linked to ${strategies[0].key}`
     if (stage === 'RFE' && selected.kind === 'strategy') return markerDescription(selected, stage)
     return evidenceForStage(selected, stage)
@@ -576,11 +600,10 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
       <button type="button" onClick={() => { setSearch(''); setKind('all'); setStageFilter('all'); setLimit(50) }}>Clear filters</button>
       <details ref={legendRef} className="rfe-journey__legend"><summary><span className="rfe-journey__legend-indicators" aria-hidden="true"><i /><i /><i /></span> Marker key ⓘ</summary><div className="rfe-journey__legend-panel"><strong>Marker key</strong><div className="rfe-journey__legend-grid"><div><span className="rfe-journey__marker" data-stage="key" data-visual="observed" /> Evidence recorded</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="failed" /> Run failed</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="partial" /> Run partial</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="no-verdict" /> Assessment or Epic recorded</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="gate-not-observed" /> Human gate, not observed</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="linked" /> Evidence on linked Strategy</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="unavailable" /> No evidence shown</div><div><span className="rfe-journey__marker" data-stage="key" data-visual="linked-striped" /> Linked ticket</div></div></div></details>
     </div>
-    <div className="rfe-journey__notice"><div ref={tableNoticeRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">{tableJiraMessage}</div>{tableJiraFailed.length > 0 && <button type="button" aria-disabled={tableJiraLoading} onClick={retryTableJira}>Retry Jira check</button>}</div>
     <div ref={tableRef} className="rfe-journey__table-wrap" role={tableCanScroll ? "region" : undefined} tabIndex={tableCanScroll ? 0 : undefined} aria-label={tableCanScroll ? 'Ticket table: scroll to see loaded tickets' : undefined} onScroll={() => { setMarkerTooltip(null); setNowHelp(null) }}><table><colgroup><col className="rfe-journey__ticket-col" />{stages.map(stage => <col key={stage} className="rfe-journey__stage-col" />)}<col className="rfe-journey__now-col" /></colgroup><thead><tr><th>Ticket</th>{stages.map(stage => <th key={stage}>{stage}</th>)}<th>Now <button ref={nowHelpButtonRef} type="button" className="rfe-journey__now-help-button" aria-label="About Now" aria-expanded={!!nowHelp} aria-controls={nowHelp ? nowHelpId : undefined} aria-describedby={nowHelp ? nowHelpId : undefined} onFocus={event => { if (!event.currentTarget.matches(':focus-visible')) return; const rect = event.currentTarget.getBoundingClientRect(); setNowHelp({ x: Math.max(12, Math.min(window.innerWidth - 332, rect.left)), y: rect.bottom + 8 }) }} onBlur={() => { if (!nowHelpHoverRef.current) setNowHelp(null) }} onClick={event => { if (nowHelp) { setNowHelp(null); return } const rect = event.currentTarget.getBoundingClientRect(); setNowHelp({ x: Math.max(12, Math.min(window.innerWidth - 332, rect.left)), y: rect.bottom + 8 }) }}>ⓘ</button></th></tr></thead><tbody>
       {filtered.slice(0, limit).map(item => <tr key={`${item.identity}:${item.kind}`} className={selected?.identity === item.identity && selected.kind === item.kind ? 'rfe-journey__selected-row' : undefined}><td><button type="button" className="rfe-journey__link" aria-label={`Open details for ${item.key}`} onClick={event => { triggerRef.current = event.currentTarget; setSelected(item); setExpanded(null) }}>{item.key}</button>{itemBrowseURL(item) && <a className="rfe-journey__jira-icon" href={itemBrowseURL(item)!} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.key} in Jira (new tab)`} title={`Open ${item.key} in Jira`}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22 2H11.4a4.5 4.5 0 0 0 4.5 4.5H18v2.1a4.5 4.5 0 0 0 4.5 4.5V2.5A.5.5 0 0 0 22 2ZM16.3 7.7H5.7a4.5 4.5 0 0 0 4.5 4.5h2.1v2.1a4.5 4.5 0 0 0 4.5 4.5V8.2a.5.5 0 0 0-.5-.5ZM10.6 13.4H0a4.5 4.5 0 0 0 4.5 4.5h2.1V20a4.5 4.5 0 0 0 4.5 4.5V13.9a.5.5 0 0 0-.5-.5Z" /></svg></a>}<div className="rfe-journey__source">{item.kind === 'rfe' && item.strategies.length > 0 ? `${item.strategies.length} ${item.strategies.length === 1 ? 'Strategy' : 'Strategies'}` : item.kind === 'strategy' && rfesByStrategy.has(item.identity) ? `from ${rfesByStrategy.get(item.identity)!.map(rfe => rfe.key).join(', ')}` : ''}</div></td>
         {stages.map(stage => { const description = markerDescription(item, stage); const displayDescription = (stage === 'Sign-off' || stage === 'Test plan') && description === 'Recorded in Jira' && item.kind === 'rfe' ? 'Recorded in Jira on linked Strategy' : description; const visual = markerVisual(item, stage); const showTooltip = (target: HTMLElement) => { cancelMarkerHide(); const rect = target.getBoundingClientRect(); setMarkerTooltip({ stage, detail: displayDescription, x: Math.max(150, Math.min(window.innerWidth - 150, rect.left + rect.width / 2)), y: Math.min(window.innerHeight - 80, rect.bottom + 8) }) }; return <td key={stage}><span role="img" tabIndex={0} className="rfe-journey__marker rfe-journey__marker--tooltip" data-stage={stage} data-visual={visual} aria-label={`${stage}: ${displayDescription}`} onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={scheduleMarkerHide} onFocus={event => showTooltip(event.currentTarget)} onBlur={clearMarkerTooltip} /></td> })}
-        <td><span className="rfe-journey__now"><i className="rfe-journey__now-marker" data-state={currentStage(item)} aria-hidden="true" />{currentStage(item) === 'epic' ? 'Epic evidence only' : currentStage(item) === 'test_plan' ? 'Test-plan evidence only' : currentStage(item) === 'epic_and_test_plan' ? 'Epic + test-plan evidence' : currentStage(item) === 'signed' ? 'Signed off' : currentStage(item) === 'strategy' ? 'In Strategy' : currentStage(item) === 'rfe' ? 'At RFE' : tableJiraLoading ? 'Checking Jira…' : jiraCheckFailed(item) ? 'Stage unknown: Jira check failed' : 'Stage unknown'}</span></td>
+        <td><span className="rfe-journey__now"><i className="rfe-journey__now-marker" data-state={currentStage(item)} aria-hidden="true" />{currentStage(item) === 'epic' ? 'Epic evidence only' : currentStage(item) === 'test_plan' ? 'Test-plan evidence only' : currentStage(item) === 'epic_and_test_plan' ? 'Epic + test-plan evidence' : currentStage(item) === 'signed' ? 'Signed off' : currentStage(item) === 'strategy' ? 'In Strategy' : currentStage(item) === 'rfe' ? 'At RFE' : tableJiraLoading ? 'Checking Jira…' : jiraCheckFailed(item) ? 'Status unavailable' : 'Stage unknown'}</span></td>
       </tr>)}
     </tbody></table></div>
     <div role="status" aria-live="polite" aria-atomic="true" className="rfe-journey__empty">{filtered.length === 0 ? (entries.length === 0 ? 'No tickets recorded yet.' : 'No tickets match the current filters. Use Clear filters to show all tickets.') : ''}</div>
@@ -594,7 +617,7 @@ export default function RFEJourney({ data, requestBody }: { data: Record<string,
       if (wrapTarget) { event.preventDefault(); wrapTarget.focus() }
     }}>
       <header><strong>RFE journey: {selected.key}</strong><button ref={closeRef} type="button" aria-label="Close" onClick={() => setSelected(null)}>×</button></header>
-      <div className="rfe-journey__notice"><div ref={detailNoticeRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">{detailJiraMessage}</div>{detailJiraFailedAny && <button type="button" aria-disabled={detailJiraBusy} onClick={retryDetailJira}>Retry Jira check</button>}</div>
+      <div className="rfe-journey__notice"><div ref={detailNoticeRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">{detailJiraMessage}</div>{detailJiraFailedAny && <button type="button" aria-disabled={detailJiraBusy} onClick={retryDetailJira}>Retry</button>}</div>
       <section className="rfe-journey__path"><strong>Linked evidence path</strong><p>{selected.kind === 'strategy' && (rfesByStrategy.get(selected.identity) || []).map((rfe, index, list) => <span key={rfe.identity}><ItemLink item={rfe} />{index < list.length - 1 ? ', ' : <span className="rfe-journey__path-arrow" aria-hidden="true"> ↗ </span>}</span>)}<ItemLink item={selected} />{selected.strategies.map((strategy, index) => <span key={strategy.identity}>{index === 0 ? <span className="rfe-journey__path-arrow" aria-hidden="true"> ↗ </span> : ", "}<ItemLink item={strategy} /></span>)}{epicGroups.length > 0 && <span className="rfe-journey__path-epics"><span className="rfe-journey__path-connector" aria-hidden="true">⑂</span> {epicGroups.length === 1 ? `${epicGroups[0].tasks.length} recorded Epic ${epicGroups[0].tasks.length === 1 ? 'task' : 'tasks'}` : `${epicGroups.length} Epic evidence groups`}</span>}</p></section>
       {stages.map(stage => <section key={stage} className="rfe-journey__stage">{isStaticStage(stage) ? <div className="rfe-journey__stage-heading"><i className="rfe-journey__stage-marker" data-stage={stage} data-visual={markerVisual(selected, stage, detailSource)} aria-hidden="true" /><strong>{stage}</strong><span className="rfe-journey__stage-summary">{detailStageSummary(stage)}</span></div> : <button type="button" aria-expanded={expanded === stage} onClick={() => setExpanded(expanded === stage ? null : stage)}><i className="rfe-journey__stage-marker" data-stage={stage} data-visual={markerVisual(selected, stage, detailSource)} aria-hidden="true" /><strong>{stage}</strong><span className="rfe-journey__stage-summary">{detailStageSummary(stage)}</span>{stage === 'Epic' && epicGroups.length === 1 && epicGroups[0].batchDurationMs !== null && <span className="rfe-journey__stage-duration">{formatBatchDuration(epicGroups[0].batchDurationMs)} batch</span>}<span>{expanded === stage ? '⌄' : '›'}</span></button>}
         {stage === 'RFE' && selected.kind === 'rfe' && <div className="rfe-journey__stage-outbound"><ItemLink item={selected} /><AssessmentReports key={selected.identity} rfe={selected} requestBody={requestBody} /></div>}

@@ -564,7 +564,14 @@ When configured, only group members, operators, and administrators can see or
 open the federated dashboard. The optional `icon` uses the same icon names as
 other dashboards; when omitted, the default dashboard icon is shown.
 
-System dashboards support the same optional `config.auth_groups` setting.
+System, organization, product, and team dashboards support the same optional
+`config.auth_groups` setting. For scoped dashboards, a viewer must have both
+the normal owner-scope access and membership in an authorized group. Operators
+and administrators bypass the group restriction.
+
+Before relying on scoped dashboard group restrictions, repair any existing
+`auth_groups` values that are not arrays of non-empty strings. Invalid values
+are rejected on writes and make the dashboard unavailable to non-operators.
 
 #### Jira table dashboards
 

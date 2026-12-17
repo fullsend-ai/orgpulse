@@ -3,9 +3,7 @@ import {
   fetchAllProducts,
   fetchAllTeams,
   fetchOrgs,
-  fetchOrgProductLinks,
-  updateOrgProductLinks,
-  createProduct,
+  createOrgProduct,
   updateProduct,
   deleteProduct,
   fetchProductTeamLinks,
@@ -32,7 +30,6 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
   const [error, setError] = useState<string | null>(null)
   const [products, setProducts] = useState<FullProduct[]>([])
   const [allProductIDs, setAllProductIDs] = useState<Set<string>>(new Set())
-  const [allTeams, setAllTeams] = useState<FullTeam[]>([])
   const [allOrgs, setAllOrgs] = useState<Org[]>([])
   const [editing, setEditing] = useState<FullProduct | null>(null)
   const [showWizard, setShowWizard] = useState(false)
@@ -41,12 +38,11 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
     setLoading(true)
     setError(null)
     try {
-      const [prods, teams, orgs] = await Promise.all([
-        fetchAllProducts(), fetchAllTeams(), fetchOrgs(),
+      const [prods, orgs] = await Promise.all([
+        fetchAllProducts(), fetchOrgs(),
       ])
       setAllProductIDs(new Set(prods.map(product => product.id)))
       setProducts(prods)
-      setAllTeams(teams)
       setAllOrgs(orgs)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load products')
@@ -128,7 +124,6 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
       {editing && (
         <ProductEditForm
           product={editing}
-          allTeams={allTeams}
           email={email}
           isAdmin={isAdmin}
           onSaved={() => { setEditing(null); void load() }}
@@ -152,14 +147,12 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
 
 function ProductEditForm({
   product,
-  allTeams,
   email,
   isAdmin,
   onSaved,
   onCancel,
 }: {
   product: FullProduct
-  allTeams: FullTeam[]
   email: string
   isAdmin: boolean
   onSaved: () => void
@@ -170,15 +163,18 @@ function ProductEditForm({
   const [contactEmail, setContactEmail] = useState(product.contact_email || '')
   const [authGroup, setAuthGroup] = useState(product.auth_group || '')
   const [linkedTeamIds, setLinkedTeamIds] = useState<Set<string>>(new Set())
+  const [allTeams, setAllTeams] = useState<FullTeam[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     void (async () => {
       try {
-        const links = await fetchProductTeamLinks(product.id)
+        const [links, teams] = await Promise.all([fetchProductTeamLinks(product.id), fetchAllTeams()])
         setLinkedTeamIds(new Set(links.map(l => l.id)))
-      } catch {
-        // best effort
+        setAllTeams(teams)
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : 'Failed to load product teams')
       } finally {
         setLoading(false)
       }
@@ -219,6 +215,10 @@ function ProductEditForm({
         <div className="settings-loader-text">Loading product settings...</div>
       </div>
     )
+  }
+
+  if (loadError) {
+    return <div className="sub-error"><p className="error-text">{loadError}</p><button className="sub-btn sub-btn--secondary" onClick={onCancel}>Close</button></div>
   }
 
   return (
@@ -324,14 +324,12 @@ function ProductWizard({
     setError(null)
     try {
       const trimmedId = productId.trim()
-      await createProduct({
+      await createOrgProduct(selectedOrg, {
         id: trimmedId,
         name: productName.trim(),
         contact_email: productEmail.trim() || email,
         auth_group: productAuthGroup.trim(),
       })
-      const existing = await fetchOrgProductLinks(selectedOrg)
-      await updateOrgProductLinks(selectedOrg, [...existing, { id: trimmedId, sort_order: existing.length }])
       onCreated()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creation failed')

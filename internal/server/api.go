@@ -78,6 +78,7 @@ func registerAPI(mux *http.ServeMux, store database.ConfigStore, cfg AuthConfig,
 	mux.Handle("DELETE /api/v1/teams/{id}", admin(teamDeleteHandler(store, devlakeSvc)))
 
 	mux.Handle("GET /api/v1/orgs/{id}/products", auth(orgProductsGetHandler(store)))
+	mux.Handle("POST /api/v1/orgs/{id}/products", auth(orgProductCreateHandler(store)))
 	mux.Handle("PUT /api/v1/orgs/{id}/products", auth(relPutScoped(store.ReplaceOrgProductLinks, store.GetOrgProductLinks, func(g authz.Grant, id string) bool {
 		return g.CanUpdateOrg(id)
 	}, authz.Grant.CanUpdateProduct)))
@@ -878,6 +879,50 @@ func productCreateHandler(store database.ConfigStore) http.HandlerFunc {
 				return
 			}
 			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		writeJSON(w, http.StatusCreated, input)
+	}
+}
+
+func orgProductCreateHandler(store database.ConfigStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		orgID := r.PathValue("id")
+		if !writable(w, r, func(g authz.Grant) bool { return g.CanUpdateOrg(orgID) }) {
+			return
+		}
+		if org, err := store.GetOrgRow(r.Context(), orgID); err != nil {
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		} else if org == nil {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		input, err := decodeBody[database.ProductRow](r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if input.ContactEmail != "" && !isValidEmail(input.ContactEmail) {
+			writeError(w, http.StatusBadRequest, "contact_email must be a valid email address")
+			return
+		}
+		if err := store.CreateProduct(r.Context(), input); err != nil {
+			if errors.Is(err, database.ErrDuplicateName) {
+				writeError(w, http.StatusConflict, fmt.Sprintf("id %q already exists", input.ID))
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		links, err := store.GetOrgProductLinks(r.Context(), orgID)
+		if err == nil {
+			links = append(links, database.RelEntry{ID: input.ID, SortOrder: len(links)})
+			err = store.ReplaceOrgProductLinks(r.Context(), orgID, links)
+		}
+		if err != nil {
+			_ = store.DeleteProduct(r.Context(), input.ID)
+			writeError(w, http.StatusInternalServerError, "failed to link product to organization")
 			return
 		}
 		writeJSON(w, http.StatusCreated, input)

@@ -346,6 +346,14 @@ export async function createProduct(data: { id: string; name: string; contact_em
   })
 }
 
+export async function createOrgProduct(orgId: string, data: { id: string; name: string; contact_email?: string; auth_group?: string }): Promise<FullProduct> {
+  return fetchJsonAuth<FullProduct>(`/api/v1/orgs/${encodeURIComponent(orgId)}/products`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+}
+
 export async function updateProduct(id: string, data: { name: string; contact_email?: string; auth_group?: string }): Promise<FullProduct> {
   return fetchJsonAuth<FullProduct>(`/api/v1/products/${encodeURIComponent(id)}`, {
     method: 'PUT',

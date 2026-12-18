@@ -122,6 +122,9 @@ func (e *WorkflowExecutor) jiraSearchAll(ctx context.Context, jql string) ([]map
 		if err != nil {
 			return nil, false, err
 		}
+		if !page.valid {
+			return issues, false, nil
+		}
 		issues = append(issues, page.issues...)
 		if page.next == "" {
 			return issues, page.complete, nil
@@ -135,6 +138,7 @@ type jiraSearchResult struct {
 	issues   []map[string]any
 	next     string
 	complete bool
+	valid    bool
 }
 
 func (e *WorkflowExecutor) jiraSearchPage(ctx context.Context, jql string, journeyFields bool, pageToken string) (jiraSearchResult, error) {
@@ -212,7 +216,7 @@ func (e *WorkflowExecutor) jiraSearchPage(ctx context.Context, jql string, journ
 	if result.Issues == nil {
 		result.Issues = []map[string]any{}
 	}
-	return jiraSearchResult{issues: result.Issues, next: result.NextPageToken, complete: complete}, nil
+	return jiraSearchResult{issues: result.Issues, next: result.NextPageToken, complete: complete, valid: hasIssues}, nil
 }
 
 func (e *WorkflowExecutor) tokenAPI(vm *goja.Runtime, ctx context.Context) map[string]func(goja.FunctionCall) goja.Value {

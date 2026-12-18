@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { assessmentVerdictText, compareJourneyEvidenceOrder, formatBatchDuration, groupJourneyEpics, journeyActivity, journeyCurrentStage, journeyEvidenceStage, journeyItems, journeyMarkerVisual, journeyRunHistory, lifecycleStatus, lifecycleText, replaceCompletedIssues, strategyJiraText } from '../../web/patternfly/src/charts/rfeJourneyModel.ts'
+import { assessmentVerdictText, compareJourneyEvidenceOrder, formatBatchDuration, groupJourneyEpics, journeyActivity, journeyCurrentStage, journeyEvidenceStage, journeyRecordedEvidenceStage, journeyItems, journeyMarkerVisual, journeyRunHistory, lifecycleStatus, lifecycleText, replaceCompletedIssues, strategyJiraText } from '../../web/patternfly/src/charts/rfeJourneyModel.ts'
 
 test('stage and marker states stay consistent for linked, absent and unavailable Jira evidence', () => {
   const signed = journeyCurrentStage(true, [['strat-creator-human-sign-off']])
@@ -38,11 +38,11 @@ test('lifecycle text never presents a failed or unsupported check as absent evid
   for (const status of ['failed', 'unsupported', 'unavailable', 'loading', 'no-link']) {
     assert.doesNotMatch(lifecycleText(status, 'Sign-off'), /not found|No test-plan label/)
   }
-  assert.match(lifecycleText('failed', 'Test plan'), /Retry Jira check/)
+  assert.match(lifecycleText('failed', 'Test plan'), /Status unavailable/)
   assert.equal(lifecycleText('absent', 'Sign-off'), 'Sign-off label not found in Jira')
   assert.equal(lifecycleText('absent', 'Test plan'), 'No test-plan label found in Jira')
   assert.doesNotMatch(strategyJiraText(false, 'checked'), /DevLake/)
-  assert.match(strategyJiraText(false, 'failed'), /Retry Jira check/)
+  assert.match(strategyJiraText(false, 'failed'), /status unavailable/)
   assert.match(strategyJiraText(false, 'unsupported'), /not available/)
   assert.equal(strategyJiraText(true, 'failed'), 'Recorded in Jira')
 })
@@ -138,6 +138,16 @@ test('table orders evidence categories first and ticket keys within each categor
   const ordered = rows.sort(compareJourneyEvidenceOrder)
   assert.deepEqual(ordered.map(row => row.stage), ['epic_and_test_plan', 'epic_and_test_plan', 'epic', 'test_plan', 'signed', 'strategy', 'rfe', 'unknown'])
   assert.deepEqual(ordered.slice(0, 2).map(row => row.item.key), ['REQ-0', 'REQ-6'])
+})
+
+test('recorded evidence controls ordering even when Jira status is unknown', () => {
+  assert.equal(journeyEvidenceStage(true, [null], true), 'unknown')
+  assert.equal(journeyRecordedEvidenceStage(true, [null], true), 'epic')
+  assert.equal(journeyRecordedEvidenceStage(true, [null], false), 'strategy')
+  assert.equal(journeyRecordedEvidenceStage(true, [], false), 'rfe')
+  assert.equal(journeyRecordedEvidenceStage(false, [], false), 'unknown')
+  const rows = ['REQ-100', 'REQ-2', 'REQ-10'].map(key => ({ stage: 'rfe', item: { key, identity: key, kind: 'rfe' } }))
+  assert.deepEqual(rows.sort(compareJourneyEvidenceOrder).map(row => row.item.key), ['REQ-2', 'REQ-10', 'REQ-100'])
 })
 
 const record = (overrides = {}) => ({

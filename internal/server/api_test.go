@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fullsend-ai/orgpulse/internal/authz"
 	"github.com/fullsend-ai/orgpulse/internal/database"
 	"github.com/fullsend-ai/orgpulse/internal/devlake"
 	"github.com/fullsend-ai/orgpulse/schemas"
@@ -1701,6 +1702,32 @@ func TestAdminContactEmailValidation(t *testing.T) {
 				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+func TestOrgProductCreateHandlerCreatesLinkedProduct(t *testing.T) {
+	store := database.NewMemStore()
+	if err := store.CreateOrg(context.Background(), database.OrgRow{ID: "org-1", Name: "Org One"}); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/orgs/org-1/products", strings.NewReader(`{"id":"product-1","name":"Product One","auth_group":"product-group"}`))
+	request.SetPathValue("id", "org-1")
+	request = request.WithContext(withGrant(request.Context(), authz.AllowAll(authz.Tree{})))
+	response := httptest.NewRecorder()
+	orgProductCreateHandler(store).ServeHTTP(response, request)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+	}
+	product, err := store.GetProductRow(context.Background(), "product-1")
+	if err != nil || product == nil {
+		t.Fatalf("product = %v, %v", product, err)
+	}
+	links, err := store.GetOrgProductLinks(context.Background(), "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 1 || links[0].ID != "product-1" {
+		t.Fatalf("links = %#v", links)
 	}
 }
 

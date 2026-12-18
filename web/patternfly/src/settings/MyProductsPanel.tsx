@@ -3,10 +3,7 @@ import {
   fetchAllProducts,
   fetchAllTeams,
   fetchOrgs,
-  fetchOrgProductLinks,
-  updateOrgProductLinks,
-  fetchTeamProductLinks,
-  createProduct,
+  createOrgProduct,
   updateProduct,
   deleteProduct,
   fetchProductTeamLinks,
@@ -33,9 +30,7 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
   const [error, setError] = useState<string | null>(null)
   const [products, setProducts] = useState<FullProduct[]>([])
   const [allProductIDs, setAllProductIDs] = useState<Set<string>>(new Set())
-  const [allTeams, setAllTeams] = useState<FullTeam[]>([])
   const [allOrgs, setAllOrgs] = useState<Org[]>([])
-  const [teamProductMap, setTeamProductMap] = useState<Map<string, string>>(new Map())
   const [editing, setEditing] = useState<FullProduct | null>(null)
   const [showWizard, setShowWizard] = useState(false)
 
@@ -43,16 +38,12 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
     setLoading(true)
     setError(null)
     try {
-      const [prods, teams, orgs, tpLinks] = await Promise.all([
-        fetchAllProducts(), fetchAllTeams(), fetchOrgs(), fetchTeamProductLinks(),
+      const [prods, orgs] = await Promise.all([
+        fetchAllProducts(), fetchOrgs(),
       ])
       setAllProductIDs(new Set(prods.map(product => product.id)))
       setProducts(prods)
-      setAllTeams(teams)
       setAllOrgs(orgs)
-      const tpMap = new Map<string, string>()
-      for (const link of tpLinks) tpMap.set(link.team_id, link.product_id)
-      setTeamProductMap(tpMap)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load products')
     } finally {
@@ -133,7 +124,6 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
       {editing && (
         <ProductEditForm
           product={editing}
-          allTeams={allTeams}
           email={email}
           isAdmin={isAdmin}
           onSaved={() => { setEditing(null); void load() }}
@@ -145,10 +135,8 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
         <ProductWizard
           email={email}
           isAdmin={isAdmin}
-          allTeams={allTeams}
           allOrgs={allOrgs}
           existingProductIDs={allProductIDs}
-          teamProductMap={teamProductMap}
           onCreated={() => { setShowWizard(false); void load() }}
           onCancel={() => setShowWizard(false)}
         />
@@ -159,14 +147,12 @@ export default function MyProductsPanel({ email, isAdmin }: MyProductsPanelProps
 
 function ProductEditForm({
   product,
-  allTeams,
   email,
   isAdmin,
   onSaved,
   onCancel,
 }: {
   product: FullProduct
-  allTeams: FullTeam[]
   email: string
   isAdmin: boolean
   onSaved: () => void
@@ -177,15 +163,18 @@ function ProductEditForm({
   const [contactEmail, setContactEmail] = useState(product.contact_email || '')
   const [authGroup, setAuthGroup] = useState(product.auth_group || '')
   const [linkedTeamIds, setLinkedTeamIds] = useState<Set<string>>(new Set())
+  const [allTeams, setAllTeams] = useState<FullTeam[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     void (async () => {
       try {
-        const links = await fetchProductTeamLinks(product.id)
+        const [links, teams] = await Promise.all([fetchProductTeamLinks(product.id), fetchAllTeams()])
         setLinkedTeamIds(new Set(links.map(l => l.id)))
-      } catch {
-        // best effort
+        setAllTeams(teams)
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : 'Failed to load product teams')
       } finally {
         setLoading(false)
       }
@@ -226,6 +215,10 @@ function ProductEditForm({
         <div className="settings-loader-text">Loading product settings...</div>
       </div>
     )
+  }
+
+  if (loadError) {
+    return <div className="sub-error"><p className="error-text">{loadError}</p><button className="sub-btn sub-btn--secondary" onClick={onCancel}>Close</button></div>
   }
 
   return (
@@ -303,19 +296,15 @@ function ProductEditForm({
 function ProductWizard({
   email,
   isAdmin,
-  allTeams,
   allOrgs,
   existingProductIDs,
-  teamProductMap,
   onCreated,
   onCancel,
 }: {
   email: string
   isAdmin: boolean
-  allTeams: FullTeam[]
   allOrgs: Org[]
   existingProductIDs: Set<string>
-  teamProductMap: Map<string, string>
   onCreated: () => void
   onCancel: () => void
 }) {
@@ -327,16 +316,7 @@ function ProductWizard({
   const [productEmail, setProductEmail] = useState(email)
   const [productAuthGroup, setProductAuthGroup] = useState('')
   const [idManuallyEdited, setIdManuallyEdited] = useState(false)
-  const [selectedTeams, setSelectedTeams] = useState<string[]>([])
   const productIDError = entityIDError(productId, existingProductIDs, 'Product ID')
-
-  const availableTeams = allTeams.filter(t => !teamProductMap.has(t.id))
-
-  const toggleTeam = (teamId: string) => {
-    setSelectedTeams(prev =>
-      prev.includes(teamId) ? prev.filter(id => id !== teamId) : [...prev, teamId],
-    )
-  }
 
   const handleCreate = async () => {
     if (!selectedOrg) { setError('Organization is required.'); return }
@@ -349,16 +329,12 @@ function ProductWizard({
     setError(null)
     try {
       const trimmedId = productId.trim()
-      await createProduct({
+      await createOrgProduct(selectedOrg, {
         id: trimmedId,
         name: productName.trim(),
         contact_email: productEmail.trim() || email,
         auth_group: productAuthGroup.trim(),
       })
-      const entries: TeamLink[] = selectedTeams.map((id, i) => ({ id, sort_order: i }))
-      await updateProductTeamLinks(trimmedId, entries)
-      const existing = await fetchOrgProductLinks(selectedOrg)
-      await updateOrgProductLinks(selectedOrg, [...existing, { id: trimmedId, sort_order: existing.length }])
       onCreated()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creation failed')
@@ -441,28 +417,7 @@ function ProductWizard({
             )}
           </div>
 
-          <div className="sub-form-section">
-            <div className="sub-form-section-header">
-              <label>Team Associations <span style={{ color: '#c9190b' }}>*</span></label>
-            </div>
-            <div className="mt-wizard-section-hint">Select at least one team. Only your teams and unassociated teams are shown.</div>
-            <div className="mp-team-checklist">
-              {availableTeams.length === 0 ? (
-                <p className="sub-empty-hint">No teams available. Create teams first in My Teams.</p>
-              ) : (
-                availableTeams.map(team => (
-                  <label key={team.id} className="mp-team-item">
-                    <input
-                      type="checkbox"
-                      checked={selectedTeams.includes(team.id)}
-                      onChange={() => toggleTeam(team.id)}
-                    />
-                    <span>{team.name} <code>{team.id}</code></span>
-                  </label>
-                ))
-              )}
-            </div>
-          </div>
+          <p className="mt-wizard-section-hint">Create the product first, then associate teams from Edit Product.</p>
         </div>
 
         <div className="mt-wizard-footer">

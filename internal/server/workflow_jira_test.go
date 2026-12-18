@@ -354,6 +354,26 @@ func TestJiraSearchCompleteFollowsContinuationTokens(t *testing.T) {
 	}
 }
 
+func TestJiraSearchCompleteStopsAtMalformedPage(t *testing.T) {
+	for _, malformed := range []string{`{"nextPageToken":"next"}`, `{"issues":null,"nextPageToken":"next"}`} {
+		t.Run(malformed, func(t *testing.T) {
+			calls := 0
+			exec, ctx := jiraPagingExecutor(t, func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+				if calls == 1 {
+					_, _ = w.Write([]byte(malformed))
+				} else {
+					_, _ = w.Write([]byte(`{"issues":[],"isLast":true}`))
+				}
+			})
+			issues, complete, err := exec.jiraSearchAll(ctx, "project = OPS")
+			if err != nil || complete || calls != 1 {
+				t.Fatalf("issues=%v complete=%v calls=%d err=%v", issues, complete, calls, err)
+			}
+		})
+	}
+}
+
 func TestJiraSearchCompleteBoundsRequestBudget(t *testing.T) {
 	var requests atomic.Int32
 	exec, ctx := jiraPagingExecutor(t, func(w http.ResponseWriter, _ *http.Request) {

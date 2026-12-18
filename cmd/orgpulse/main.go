@@ -112,11 +112,8 @@ func main() {
 	testGroups := server.ParseAdminUsers(os.Getenv("AUTH_TEST_GROUPS"))
 	authEmailDomains := server.ParseAdminUsers(os.Getenv("AUTH_EMAIL_DOMAINS"))
 	allowPrivateEndpoints := privateEndpointsAllowed(logger)
-	warnInsecureAuth(logger, devAdminOverride, authTestMode, adminUsers, authEmailDomains, os.Getenv("ROVER_GROUPS_CSV") != "")
-	var membership authz.Directory
-	if path := strings.TrimSpace(os.Getenv("ROVER_GROUPS_CSV")); path != "" {
-		membership = authz.OpenCSV(path)
-	}
+	membership := mustLoadRoverDirectory(logger)
+	warnInsecureAuth(logger, devAdminOverride, authTestMode, adminUsers, authEmailDomains, membership != nil)
 
 	workflowBaseURL := strings.TrimRight(envString(os.Getenv, "WORKFLOW_BASE_URL", fmt.Sprintf("http://localhost:%d", cfg.Port)), "/")
 	federationCfg, err := server.LoadFederationConfig(
@@ -281,8 +278,48 @@ func warnInsecureAuth(logger *slog.Logger, devAdminOverride, testMode bool, admi
 		logger.Warn("ADMIN_USERS contains '*': every authenticated user is an administrator")
 	}
 	if (len(adminUsers) > 0 || rover) && len(emailDomains) == 0 {
-		logger.Warn("AUTH_EMAIL_DOMAINS is not set: a bare name in ADMIN_USERS or a Rover export matches that name at any email domain. Set it to your SSO email domain(s)")
+		logger.Warn("AUTH_EMAIL_DOMAINS is not set: email local parts from any domain are eligible for admin matching and Rover LDAP username lookup. Set it to your SSO email domain(s)")
 	}
+}
+
+func mustLoadRoverDirectory(logger *slog.Logger) authz.Directory {
+	directory, err := loadRoverDirectory(os.Getenv)
+	if err != nil {
+		logger.Error("invalid Rover LDAP configuration", "err", err)
+		os.Exit(1)
+	}
+	if os.Getenv("ROVER_GROUPS_CSV") != "" {
+		logger.Warn("ROVER_GROUPS_CSV is no longer supported; configure ROVER_LDAP_BIND_DN and ROVER_LDAP_BIND_PASSWORD")
+	}
+	return directory
+}
+
+func loadRoverDirectory(getenv func(string) string) (authz.Directory, error) {
+	cfg := authz.LDAPConfig{
+		BindDN:       strings.TrimSpace(getenv("ROVER_LDAP_BIND_DN")),
+		BindPassword: getenv("ROVER_LDAP_BIND_PASSWORD"),
+		BaseDN:       strings.TrimSpace(getenv("ROVER_LDAP_BASE_DN")),
+		SRVDomain:    strings.TrimSpace(getenv("ROVER_LDAP_SRV_DOMAIN")),
+		URLs: strings.FieldsFunc(getenv("ROVER_LDAP_URLS"), func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+		}),
+		CABundlePath: strings.TrimSpace(getenv("ROVER_LDAP_CA_BUNDLE_PATH")),
+	}
+	if cfg.BindDN == "" && cfg.BindPassword == "" && cfg.BaseDN == "" && cfg.SRVDomain == "" &&
+		len(cfg.URLs) == 0 && cfg.CABundlePath == "" {
+		return nil, nil
+	}
+	if cfg.BaseDN == "" {
+		cfg.BaseDN = "dc=ipa,dc=redhat,dc=com"
+	}
+	if cfg.SRVDomain == "" {
+		cfg.SRVDomain = "ipa.redhat.com"
+	}
+	dir, err := authz.NewLDAPDirectory(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return dir, nil
 }
 
 // baseConfig holds the settings that must be known before logging, the

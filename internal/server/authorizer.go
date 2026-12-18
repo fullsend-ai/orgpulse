@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/fullsend-ai/orgpulse/internal/authz"
@@ -119,43 +120,34 @@ func (a *Authorizer) Resolve(ctx context.Context, id Identity) (authz.Grant, err
 	if id.IsAdmin {
 		return authz.AllowAll(tree), nil
 	}
-	groups := groupsFor(a.dir, id, a.cfg.EmailDomains)
+	var groups []string
+	if a.dir != nil {
+		groups, err = a.dir.Groups(ctx, identityKeys(id, a.cfg.EmailDomains)...)
+		if err != nil {
+			groups = nil
+			if ctx.Err() == nil {
+				slog.WarnContext(ctx, "Rover LDAP lookup failed; no directory groups granted", "err", err)
+			}
+		}
+	}
 	if a.cfg.TestMode {
 		groups = mergeGroups(groups, a.cfg.TestGroups)
 	}
 	return authz.Resolve(tree, groups, a.cfg.OperatorGroups), nil
 }
 
-func groupsFor(dir authz.Directory, id Identity, emailDomains []string) []string {
-	if dir == nil {
+func identityKeys(id Identity, emailDomains []string) []string {
+	if id.unscopedAPIKey {
 		return nil
 	}
-	keys := identityKeys(id, emailDomains)
-	seen := map[string]struct{}{}
-	var out []string
-	for _, key := range keys {
-		for _, group := range dir.Groups(key) {
-			group = strings.TrimSpace(group)
-			if group == "" {
-				continue
-			}
-			lower := strings.ToLower(group)
-			if _, ok := seen[lower]; ok {
-				continue
-			}
-			seen[lower] = struct{}{}
-			out = append(out, group)
-		}
-	}
-	return out
-}
-
-func identityKeys(id Identity, emailDomains []string) []string {
+	seen := map[string]bool{}
 	var keys []string
 	add := func(value string) {
 		value = strings.TrimSpace(value)
-		if value != "" {
+		key := strings.ToLower(value)
+		if value != "" && !seen[key] {
 			keys = append(keys, value)
+			seen[key] = true
 		}
 	}
 	add(id.Username)

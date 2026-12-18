@@ -9,7 +9,7 @@ earlier devlake-dashboard build to OrgPulse.
   behaviour changes.
 - Environment variable names and defaults, including `PORT`,
   `ENABLE_PPROF`, `DASHBOARD_DB_*`, `DASHBOARD_ADMIN_API_KEY`, `ADMIN_USERS`,
-  `AUTH_*`, `ROVER_GROUPS_CSV`, `OPERATOR_ROVER_GROUPS`, `PUBLIC_API_URL`,
+  `AUTH_*`, `ROVER_LDAP_*`, `OPERATOR_ROVER_GROUPS`, `PUBLIC_API_URL`,
   `AI_*`, `SMTP_*`, `SUBSCRIPTION_*`, `ALERT_*`, `DEVLAKE_*`, `TLS_SKIP_VERIFY`.
 - Metric names and labels (`go_*` and `process_*` from the Prometheus
   collectors).

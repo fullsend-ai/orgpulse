@@ -17,6 +17,8 @@ type Identity struct {
 	IsAPIKey bool     `json:"is_api_key"`
 	KeyName  string   `json:"key_name,omitempty"`
 	Roles    []string `json:"roles"`
+
+	unscopedAPIKey bool
 }
 
 // Known reports whether the identity has been authenticated (via proxy, dev override,
@@ -70,8 +72,8 @@ func matchAdminUser(username, email string, adminUsers, emailDomains []string) b
 }
 
 // emailLocalPart returns the part of email before "@" when its domain is in
-// domains, or when domains is empty. A bare name in ADMIN_USERS or a Rover
-// export only identifies someone within a known email domain.
+// domains, or when domains is empty. Email local-part matching for admin and
+// Rover authorization uses this rule.
 func emailLocalPart(email string, domains []string) (string, bool) {
 	local, domain, found := strings.Cut(strings.TrimSpace(email), "@")
 	if !found {
@@ -215,12 +217,13 @@ func authenticateRequest(r *http.Request, store database.ConfigStore, cfg AuthCo
 				}
 			}
 			return Identity{
-				Username: username,
-				Email:    email,
-				IsAdmin:  info.IsAdmin,
-				IsAPIKey: true,
-				KeyName:  info.Name,
-				Roles:    roles,
+				Username:       username,
+				Email:          email,
+				IsAdmin:        info.IsAdmin,
+				IsAPIKey:       true,
+				KeyName:        info.Name,
+				Roles:          roles,
+				unscopedAPIKey: info.ScopedUser == "",
 			}, nil
 		}
 	}

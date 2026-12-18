@@ -141,7 +141,8 @@ export default function OrgsPanel() {
           <label>ID<input value={fId} onChange={e => setFId(e.target.value)} autoFocus /></label>
           {fId.trim() && idError && <p className="error-text">{idError}</p>}
           <label>Name<input value={fName} onChange={e => setFName(e.target.value)} /></label>
-          <label>Auth Group<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} /></label>
+          <label>LDAP Group (cn)<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} aria-describedby="create-org-ldap-group-help" /></label>
+          <small id="create-org-ldap-group-help">Use the IPA LDAP common name, which may differ from the Rover display name.</small>
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" disabled={idError !== null} onClick={async () => {
@@ -173,7 +174,8 @@ export default function OrgsPanel() {
         <div>
           <h3 className="adm-modal-title">Edit Org: {org.id}</h3>
           <label>Name<input value={fName} onChange={e => setFName(e.target.value)} autoFocus /></label>
-          <label>Auth Group<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} /></label>
+          <label>LDAP Group (cn)<input value={fAuthGroup} onChange={e => setFAuthGroup(e.target.value)} aria-describedby="edit-org-ldap-group-help" /></label>
+          <small id="edit-org-ldap-group-help">Use the IPA LDAP common name, which may differ from the Rover display name.</small>
           <div className="adm-modal-actions">
             <button className="adm-btn adm-btn--ghost" onClick={closeModal}>Cancel</button>
             <button className="adm-btn adm-btn--primary" onClick={async () => {
@@ -214,7 +216,7 @@ export default function OrgsPanel() {
       ) : (
         <table className="adm-table">
           <thead>
-            <tr><th>ID</th><th>Name</th><th>Auth Group</th><th>Actions</th></tr>
+            <tr><th>ID</th><th>Name</th><th>LDAP Group (cn)</th><th>Actions</th></tr>
           </thead>
           <tbody>
             {items.map(o => (

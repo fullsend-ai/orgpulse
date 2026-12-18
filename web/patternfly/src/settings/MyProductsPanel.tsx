@@ -231,13 +231,16 @@ function ProductEditForm({
       </div>
 
       <div className="sub-form-row">
-        <label>Authorization Group</label>
+        <label htmlFor={`product-ldap-group-${product.id}`}>LDAP Group (cn)</label>
         <input
+          id={`product-ldap-group-${product.id}`}
           className="sub-input"
           type="text"
           value={authGroup}
           onChange={e => setAuthGroup(e.target.value)}
+          aria-describedby={`product-ldap-group-help-${product.id}`}
         />
+        <span id={`product-ldap-group-help-${product.id}`} className="sub-empty-hint">Use the IPA LDAP common name, which may differ from the Rover display name.</span>
       </div>
 
       <div className="sub-form-row">
@@ -319,7 +322,9 @@ function ProductWizard({
     if (!selectedOrg) { setError('Organization is required.'); return }
     if (!productName.trim()) { setError('Product name is required.'); return }
     if (productIDError) { setError(productIDError); return }
-    if (!productAuthGroup.trim()) { setError('Authorization Group is required.'); return }
+    if (!productAuthGroup.trim()) { setError('LDAP Group (cn) is required.'); return }
+    if (selectedTeams.length === 0) { setError('At least one team must be selected.'); return }
+
     setCreating(true)
     setError(null)
     try {
@@ -386,15 +391,16 @@ function ProductWizard({
           </div>
 
           <div className="sub-form-row">
-            <label>Authorization Group <span style={{ color: '#c9190b' }}>*</span></label>
+            <label htmlFor="new-product-ldap-group">LDAP Group (cn) <span style={{ color: '#c9190b' }}>*</span></label>
             <input
+              id="new-product-ldap-group"
               className="sub-input"
               type="text"
-              placeholder="e.g. my-ldap-group"
               value={productAuthGroup}
               onChange={e => setProductAuthGroup(e.target.value)}
+              aria-describedby="new-product-ldap-group-help"
             />
-            <span className="sub-empty-hint">The authorization group used to grant access to this product.</span>
+            <span id="new-product-ldap-group-help" className="sub-empty-hint">Use the IPA LDAP common name, which may differ from the Rover display name.</span>
           </div>
 
           <div className="sub-form-row">

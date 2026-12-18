@@ -239,6 +239,9 @@ func TestAuthenticateRequest_APIKey(t *testing.T) {
 	if id.IsAdmin || !id.IsAPIKey || id.Username != "viewer-bot" {
 		t.Errorf("expected regular api key identity, got %+v", id)
 	}
+	if keys := identityKeys(id, nil); len(keys) != 0 {
+		t.Errorf("unscoped API key label must not be looked up in LDAP, got %v", keys)
+	}
 }
 
 func TestWithIdentity_RoundTrip(t *testing.T) {

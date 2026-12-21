@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/pprof"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -38,6 +39,7 @@ type FrontendConfig struct {
 	TestGroups                 []string        `json:"-"`
 	OperatorGroups             []string        `json:"-"`
 	AuthEmailDomains           []string        `json:"-"`
+	TrustedProxyCIDRs          []netip.Prefix  `json:"-"`
 	Membership                 authz.Directory `json:"-"`
 	WorkflowIdentitySigningKey string          `json:"-"`
 	// AllowPrivateEndpoints lets user-supplied endpoints resolve to private
@@ -48,14 +50,15 @@ type FrontendConfig struct {
 
 func (fc FrontendConfig) AuthConfig() AuthConfig {
 	return AuthConfig{
-		AdminUsers:       fc.AdminUsers,
-		DevAdminOverride: fc.DevAdminOverride,
-		TestMode:         fc.TestMode,
-		TestEmail:        fc.TestEmail,
-		TestIsAdmin:      fc.TestIsAdmin,
-		TestGroups:       fc.TestGroups,
-		OperatorGroups:   fc.OperatorGroups,
-		EmailDomains:     fc.AuthEmailDomains,
+		AdminUsers:        fc.AdminUsers,
+		DevAdminOverride:  fc.DevAdminOverride,
+		TestMode:          fc.TestMode,
+		TestEmail:         fc.TestEmail,
+		TestIsAdmin:       fc.TestIsAdmin,
+		TestGroups:        fc.TestGroups,
+		OperatorGroups:    fc.OperatorGroups,
+		EmailDomains:      fc.AuthEmailDomains,
+		TrustedProxyCIDRs: fc.TrustedProxyCIDRs,
 	}
 }
 

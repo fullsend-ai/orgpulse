@@ -23,6 +23,7 @@ All configuration is via environment variables.
 | `WORKFLOW_IDENTITY_SIGNING_KEY` | no | `CONFIG_ENCRYPTION_KEY` | Optional dedicated HMAC key for the signed user identity forwarded to the internal workflow executor. It must match the executor value |
 | `ADMIN_USERS` | no | — | Comma-separated list of usernames (or `*`) granted Admin privileges via OAuth proxy |
 | `AUTH_EMAIL_DOMAINS` | no | — | Comma-separated email domains eligible for email local-part matching in `ADMIN_USERS` and IPA username lookups. Exact usernames and full email lookups still work. When unset, local parts from any domain are eligible (logged as a warning at startup) |
+| `AUTH_TRUSTED_PROXY_CIDRS` | no | — | Comma-separated additional IPs/CIDRs allowed to supply `X-Forwarded-User` / `X-Forwarded-Email`, for example an auth proxy running in a separate pod. Loopback is always trusted. `/0` and configurations covering an entire address family (including split ranges) are rejected. IPv4-mapped IPv6 CIDRs are normalized to IPv4 |
 | `DEV_ADMIN_OVERRIDE` | no | `false` | Treat all requests, including unauthenticated ones, as Admin. Local development only; logged as a warning at startup |
 | `AUTH_TEST_MODE` | no | `false` | Bypass forwarded-identity auth for local development (no proxy sidecar needed). Logged as a warning at startup |
 | `AUTH_TEST_EMAIL` | no | `testuser@example.com` | Synthetic identity used when `AUTH_TEST_MODE=true` |
@@ -60,7 +61,7 @@ All configuration is via environment variables.
 deployment must expose `FEDERATION_GATEWAY_URL` through the same oauth-proxy as
 the UI, add its OAuth callback URI, and route it to the OrgPulse Service.
 
-‖The dashboard trusts `X-Forwarded-User`/`X-Forwarded-Email` headers set by a fronting `ose-oauth-proxy-rhel9` sidecar as proof of an authenticated browser session for `/api/v1/*` — this is only safe when the app is reachable *exclusively* through the proxy's port, never directly via the Service/Route. Without a proxy in front (and without `AUTH_TEST_MODE`), CRUD features require a static API key instead. `X-Forwarded-Email` isn't guaranteed to be populated by every OpenShift OAuth identity provider; code that reads it tolerates it being empty.
+‖The dashboard trusts `X-Forwarded-User`/`X-Forwarded-Email` only when the request comes from loopback (the auth-proxy sidecar) or an address in `AUTH_TRUSTED_PROXY_CIDRS`. Headers from any other source are stripped and the request falls back to API-key authentication. Restricting direct access to the application port remains recommended as defense in depth. Without a proxy in front (and without `AUTH_TEST_MODE`), CRUD features require a static API key instead. `X-Forwarded-Email` isn't guaranteed to be populated by every OpenShift OAuth identity provider; code that reads it tolerates it being empty.
 
 ## Endpoints
 

@@ -111,6 +111,11 @@ func main() {
 	operatorGroups := server.ParseAdminUsers(os.Getenv("OPERATOR_ROVER_GROUPS"))
 	testGroups := server.ParseAdminUsers(os.Getenv("AUTH_TEST_GROUPS"))
 	authEmailDomains := server.ParseAdminUsers(os.Getenv("AUTH_EMAIL_DOMAINS"))
+	trustedProxyCIDRs, err := server.ParseTrustedProxyCIDRs(os.Getenv("AUTH_TRUSTED_PROXY_CIDRS"))
+	if err != nil {
+		logger.Error("invalid AUTH_TRUSTED_PROXY_CIDRS", "err", err)
+		os.Exit(1)
+	}
 	allowPrivateEndpoints := privateEndpointsAllowed(logger)
 	membership := mustLoadRoverDirectory(logger)
 	warnInsecureAuth(logger, devAdminOverride, authTestMode, adminUsers, authEmailDomains, membership != nil)
@@ -141,6 +146,7 @@ func main() {
 		OperatorGroups:             operatorGroups,
 		Membership:                 membership,
 		AuthEmailDomains:           authEmailDomains,
+		TrustedProxyCIDRs:          trustedProxyCIDRs,
 		AllowPrivateEndpoints:      allowPrivateEndpoints,
 		WorkflowIdentitySigningKey: workflowIdentitySigningKey,
 		WorkflowBaseURL:            workflowBaseURL,

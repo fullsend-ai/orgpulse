@@ -35,7 +35,9 @@ only; the server logs a warning at startup when any is enabled:
 
 - Serve the dashboard only through an authenticating proxy that sets
   `X-Forwarded-User` / `X-Forwarded-Email`, and make sure the application port
-  cannot be reached without it. The forwarded headers are trusted as-is.
+  cannot be reached without it. The app only accepts forwarded identity from
+  loopback (the sidecar) or `AUTH_TRUSTED_PROXY_CIDRS`; headers from other
+  sources are stripped. Restricting direct port access remains defense in depth.
 - Set `AUTH_EMAIL_DOMAINS` to your identity provider's email domain(s).
 - Set `CONFIG_ENCRYPTION_KEY` so stored integration tokens are encrypted.
 - Use TLS for both MySQL connections (`*_TLS_CA_BUNDLE_PATH`).

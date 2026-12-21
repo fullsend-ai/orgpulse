@@ -237,6 +237,53 @@ func TestExecutePullDataRESTAndContext(t *testing.T) {
 	t.Fatal("missing pull_data stage")
 }
 
+func TestExecutePullDataStripsForwardedIdentityHeaders(t *testing.T) {
+	var captured http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured = r.Header.Clone()
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	exec := NewWorkflowExecutor(nil)
+	exec.AllowPrivatePullJSON(true)
+	res := exec.Execute(context.Background(), &database.WorkflowRow{
+		InputScript: `(input)`,
+		PullDataScript: `
+			var response = rest.get('` + srv.URL + `', {
+				headers: {
+					'X-Forwarded-User': 'alice',
+					'x-forwarded-email': 'alice@example.com',
+					'X-Auth-Request-User': 'alice',
+					'X-Forwarded-Access-Token': 'secret',
+					Authorization: 'Bearer keep'
+				}
+			});
+			if (!response.ok) throw new Error('request failed');
+		`,
+		OutputScript: `({})`,
+	}, map[string]any{})
+	if res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	if captured == nil {
+		t.Fatal("request did not reach the test server")
+	}
+	for _, name := range []string{
+		"X-Forwarded-User",
+		"X-Forwarded-Email",
+		"X-Auth-Request-User",
+		"X-Forwarded-Access-Token",
+	} {
+		if got := captured.Get(name); got != "" {
+			t.Errorf("%s was forwarded to the workflow target: %q", name, got)
+		}
+	}
+	if got := captured.Get("Authorization"); got != "Bearer keep" {
+		t.Errorf("Authorization = %q, want the script-provided value", got)
+	}
+}
+
 func TestExecutePullJSONError(t *testing.T) {
 	srv, _ := countingServer(t, `nope`, http.StatusNotFound)
 	exec := NewWorkflowExecutor(nil)

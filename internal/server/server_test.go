@@ -204,6 +204,7 @@ func TestChartAndSendReport_RequireAuth(t *testing.T) {
 func TestSendReport_RequiresAdmin(t *testing.T) {
 	srv := New(0, false, fstest.MapFS{}, nil, nil, nil, FrontendConfig{}, nil, AIAssistConfig{}, nil, nil, "")
 	req := httptest.NewRequest("POST", "/sendreport", strings.NewReader(`{"subscription_id":1}`))
+	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("X-Forwarded-User", "bob")
 	w := httptest.NewRecorder()
 	srv.srv.Handler.ServeHTTP(w, req)
@@ -397,6 +398,7 @@ func TestFrontendConfigEndpoint(t *testing.T) {
 	}
 	srv := New(0, false, fstest.MapFS{}, nil, nil, nil, cfg, nil, AIAssistConfig{}, nil, nil, "")
 	req := httptest.NewRequest("GET", "/api/config", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("X-Forwarded-User", "alice")
 	req.Header.Set("X-Forwarded-Email", "alice@example.com")
 	w := httptest.NewRecorder()

@@ -300,6 +300,11 @@ func (e *WorkflowExecutor) doRESTRequest(ctx context.Context, method, rawURL str
 	}
 	if headers, ok := options["headers"].(map[string]any); ok {
 		for key, value := range headers {
+			// A workflow must not be able to assert an identity to a
+			// loopback service (including this app) by copying proxy headers.
+			if isForwardedIdentityHeader(key) {
+				continue
+			}
 			req.Header.Set(key, fmt.Sprint(value))
 		}
 	}

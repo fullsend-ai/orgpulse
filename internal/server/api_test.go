@@ -763,6 +763,7 @@ func TestRequireAuth_ForwardedIdentity_Authenticates(t *testing.T) {
 	handler := requireAuth(store, AuthConfig{}, nil)(next)
 
 	r := httptest.NewRequest("GET", "/api/v1/orgs", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "alice")
 	r.Header.Set("X-Forwarded-Email", "alice@example.com")
 	w := httptest.NewRecorder()
@@ -777,6 +778,26 @@ func TestRequireAuth_ForwardedIdentity_Authenticates(t *testing.T) {
 	want := Identity{Username: "alice", Email: "alice@example.com"}
 	if gotIdentity.Username != want.Username || gotIdentity.Email != want.Email {
 		t.Errorf("expected identity %+v in context, got %+v", want, gotIdentity)
+	}
+}
+
+func TestRequireAuth_ForwardedIdentity_UntrustedSourceRejected(t *testing.T) {
+	store := database.NewMemStore()
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("next handler must not be called for a spoofed forwarded identity")
+	})
+
+	handler := requireAuth(store, AuthConfig{}, nil)(next)
+
+	r := httptest.NewRequest("GET", "/api/v1/orgs", nil)
+	r.RemoteAddr = "203.0.113.10:1234"
+	r.Header.Set("X-Forwarded-User", "alice")
+	r.Header.Set("X-Forwarded-Email", "alice@example.com")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401 for an untrusted forwarded identity, got %d", w.Code)
 	}
 }
 
@@ -862,6 +883,7 @@ func TestRequireAdmin_AdminUserAllowed(t *testing.T) {
 	handler := requireAdmin(store, cfg, nil)(next)
 
 	r := httptest.NewRequest("POST", "/api/v1/orgs", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "alice")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
@@ -884,6 +906,7 @@ func TestRequireAdmin_NonAdminForbidden(t *testing.T) {
 	handler := requireAdmin(store, cfg, nil)(next)
 
 	r := httptest.NewRequest("POST", "/api/v1/orgs", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "bob")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
@@ -924,6 +947,7 @@ func TestAuthMeEndpoint(t *testing.T) {
 
 	// Case 1: Forwarded admin user
 	r := httptest.NewRequest("GET", "/api/v1/auth/me", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "alice")
 	r.Header.Set("X-Forwarded-Email", "alice@example.com")
 	w := httptest.NewRecorder()
@@ -949,6 +973,21 @@ func TestAuthMeEndpoint(t *testing.T) {
 	}
 	if resp["authenticated"] != false || resp["is_admin"] != false || resp["auth_type"] != "anonymous" {
 		t.Errorf("unexpected resp for anonymous: %+v", resp)
+	}
+
+	// Case 3: spoofed forwarded identity from a non-proxy source
+	r = httptest.NewRequest("GET", "/api/v1/auth/me", nil)
+	r.RemoteAddr = "203.0.113.10:1234"
+	r.Header.Set("X-Forwarded-User", "alice")
+	r.Header.Set("X-Forwarded-Email", "alice@example.com")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	var spoofed map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&spoofed); err != nil {
+		t.Errorf("unmarshal spoofed resp: %v", err)
+	}
+	if spoofed["authenticated"] != false || spoofed["auth_type"] != "anonymous" || spoofed["username"] != "" {
+		t.Errorf("unexpected resp for spoofed forwarded identity: %+v", spoofed)
 	}
 }
 

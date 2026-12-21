@@ -3,10 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/fullsend-ai/orgpulse/internal/database"
 )
@@ -139,6 +142,14 @@ func ParseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid CIDR %q: %w", part, err)
 			}
+			// Request sources are unmapped before matching, so normalize
+			// IPv4-mapped IPv6 prefixes to their IPv4 equivalent.
+			if prefix.Addr().Is4In6() {
+				if prefix.Bits() < 96 {
+					return nil, fmt.Errorf("ipv4-mapped ipv6 CIDR is too broad: %q", part)
+				}
+				prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			}
 			prefix = prefix.Masked()
 			if prefix.Bits() == 0 {
 				return nil, fmt.Errorf("refusing to trust every address: %q", part)
@@ -153,7 +164,68 @@ func ParseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
 		addr = addr.WithZone("").Unmap()
 		res = append(res, netip.PrefixFrom(addr, addr.BitLen()))
 	}
+	if coversAllAddresses(res, 32) {
+		return nil, fmt.Errorf("refusing to trust every IPv4 address")
+	}
+	if coversAllAddresses(res, 128) {
+		return nil, fmt.Errorf("refusing to trust every IPv6 address")
+	}
 	return res, nil
+}
+
+// coversAllAddresses reports whether the union of prefixes covers an entire
+// address family. CIDR blocks are laminar: after removing prefixes contained
+// in another prefix, repeatedly merging sibling prefixes reaches /0 exactly
+// when the union covers the family.
+func coversAllAddresses(prefixes []netip.Prefix, familyBits int) bool {
+	set := make(map[netip.Prefix]bool)
+	for _, prefix := range prefixes {
+		if prefix.Addr().BitLen() == familyBits {
+			set[prefix.Masked()] = true
+		}
+	}
+	for prefix := range set {
+		for other := range set {
+			if prefix != other && other.Bits() < prefix.Bits() && other.Contains(prefix.Addr()) {
+				delete(set, prefix)
+				break
+			}
+		}
+	}
+	for len(set) > 0 {
+		merged := false
+		for prefix := range set {
+			if prefix.Bits() == 0 {
+				return true
+			}
+			sibling := siblingPrefix(prefix)
+			if set[sibling] {
+				delete(set, prefix)
+				delete(set, sibling)
+				set[netip.PrefixFrom(prefix.Addr(), prefix.Bits()-1).Masked()] = true
+				merged = true
+				break
+			}
+		}
+		if !merged {
+			return false
+		}
+	}
+	return false
+}
+
+// siblingPrefix returns the other half of the parent prefix.
+func siblingPrefix(prefix netip.Prefix) netip.Prefix {
+	prefix = prefix.Masked()
+	bit := prefix.Bits() - 1
+	if prefix.Addr().Is4() {
+		addr := prefix.Addr().As4()
+		addr[bit/8] ^= 0x80 >> uint(bit%8)
+		return netip.PrefixFrom(netip.AddrFrom4(addr), prefix.Bits())
+	}
+	addr := prefix.Addr().As16()
+	addr[bit/8] ^= 0x80 >> uint(bit%8)
+	return netip.PrefixFrom(netip.AddrFrom16(addr), prefix.Bits())
 }
 
 // remoteAddrIP extracts the source IP from an http.Request RemoteAddr.
@@ -189,23 +261,63 @@ func forwardedIdentityTrusted(r *http.Request, cfg AuthConfig) bool {
 	return false
 }
 
+var forwardedIdentityHeaders = []string{
+	"X-Forwarded-User",
+	"X-Forwarded-Email",
+	"X-Forwarded-Groups",
+	"X-Forwarded-Preferred-Username",
+	"X-Forwarded-Access-Token",
+	"X-Auth-Request-User",
+	"X-Auth-Request-Email",
+	"X-Auth-Request-Groups",
+	"X-Auth-Request-Access-Token",
+}
+
+// isForwardedIdentityHeader reports whether name is an identity assertion
+// header that only the auth proxy may set.
+func isForwardedIdentityHeader(name string) bool {
+	for _, header := range forwardedIdentityHeaders {
+		if strings.EqualFold(name, header) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasForwardedIdentityHeaders(header http.Header) bool {
+	for _, name := range forwardedIdentityHeaders {
+		if header.Get(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // stripForwardedIdentityHeaders removes identity headers from untrusted
 // requests so downstream code cannot mistake them for an authenticated
 // identity.
 func stripForwardedIdentityHeaders(r *http.Request) {
-	for _, name := range []string{
-		"X-Forwarded-User",
-		"X-Forwarded-Email",
-		"X-Forwarded-Groups",
-		"X-Forwarded-Preferred-Username",
-		"X-Forwarded-Access-Token",
-		"X-Auth-Request-User",
-		"X-Auth-Request-Email",
-		"X-Auth-Request-Groups",
-		"X-Auth-Request-Access-Token",
-	} {
+	for _, name := range forwardedIdentityHeaders {
 		r.Header.Del(name)
 	}
+}
+
+var untrustedForwardedIdentityWarn struct {
+	sync.Mutex
+	last time.Time
+}
+
+// warnUntrustedForwardedIdentity logs at most once a minute so a misconfigured
+// proxy is visible without letting spoofed requests flood the log.
+func warnUntrustedForwardedIdentity(remoteAddr string) {
+	untrustedForwardedIdentityWarn.Lock()
+	if time.Since(untrustedForwardedIdentityWarn.last) < time.Minute {
+		untrustedForwardedIdentityWarn.Unlock()
+		return
+	}
+	untrustedForwardedIdentityWarn.last = time.Now()
+	untrustedForwardedIdentityWarn.Unlock()
+	slog.Warn("ignoring forwarded identity headers from untrusted source; set AUTH_TRUSTED_PROXY_CIDRS if the auth proxy is not on loopback", "remote_addr", remoteAddr)
 }
 
 // ParseAdminUsers splits a comma-separated string of usernames into a slice.
@@ -233,6 +345,9 @@ func authenticateRequest(r *http.Request, store database.ConfigStore, cfg AuthCo
 	// them from untrusted requests so the direct API route cannot be used to
 	// impersonate a user.
 	if !forwardedIdentityTrusted(r, cfg) {
+		if hasForwardedIdentityHeaders(r.Header) {
+			warnUntrustedForwardedIdentity(r.RemoteAddr)
+		}
 		stripForwardedIdentityHeaders(r)
 	}
 

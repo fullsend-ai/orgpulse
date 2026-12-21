@@ -326,10 +326,64 @@ func TestParseTrustedProxyCIDRs(t *testing.T) {
 		t.Errorf("prefixes[1] = %q, want 192.0.2.0/24", got)
 	}
 
-	for _, value := range []string{"not-an-ip", "0.0.0.0/0", "::/0", "192.0.2.0/33"} {
+	for _, value := range []string{
+		"not-an-ip",
+		"0.0.0.0/0",
+		"::/0",
+		"192.0.2.0/33",
+		"::ffff:0:0/95",
+		"::ffff:0:0/96",
+		"0.0.0.0/1, 128.0.0.0/1",
+		"0.0.0.0/2, 64.0.0.0/2, 128.0.0.0/2, 192.0.0.0/2",
+		"::/1, 8000::/1",
+	} {
 		if _, err := ParseTrustedProxyCIDRs(value); err == nil {
 			t.Errorf("ParseTrustedProxyCIDRs(%q) succeeded, want error", value)
 		}
+	}
+
+	for _, value := range []string{
+		"10.0.0.0/8",
+		"0.0.0.0/1, 128.0.0.0/2",
+		"::/1, 8000::/2",
+	} {
+		if _, err := ParseTrustedProxyCIDRs(value); err != nil {
+			t.Errorf("ParseTrustedProxyCIDRs(%q) rejected a partial range: %v", value, err)
+		}
+	}
+}
+
+func TestParseTrustedProxyCIDRsNormalizesMappedIPv4(t *testing.T) {
+	for input, want := range map[string]string{
+		"::ffff:203.0.113.0/120": "203.0.113.0/24",
+		"::ffff:203.0.113.10":    "203.0.113.10/32",
+	} {
+		prefixes, err := ParseTrustedProxyCIDRs(input)
+		if err != nil {
+			t.Fatalf("ParseTrustedProxyCIDRs(%q): %v", input, err)
+		}
+		if len(prefixes) != 1 {
+			t.Fatalf("ParseTrustedProxyCIDRs(%q) returned %d prefixes, want 1", input, len(prefixes))
+		}
+		if got := prefixes[0].String(); got != want {
+			t.Errorf("ParseTrustedProxyCIDRs(%q) = %q, want %q", input, got, want)
+		}
+	}
+
+	prefixes, err := ParseTrustedProxyCIDRs("::ffff:203.0.113.0/120")
+	if err != nil {
+		t.Fatalf("ParseTrustedProxyCIDRs: %v", err)
+	}
+	cfg := AuthConfig{AdminUsers: []string{"alice"}, TrustedProxyCIDRs: prefixes}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "203.0.113.10:1234"
+	r.Header.Set("X-Forwarded-User", "alice")
+	id, err := authenticateRequest(r, nil, cfg)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if !id.IsAdmin || id.Username != "alice" {
+		t.Errorf("mapped CIDR did not trust the proxy address, got %+v", id)
 	}
 }
 

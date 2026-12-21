@@ -10,7 +10,7 @@ Authentication for `/api/v1/*` and the assembled JSON endpoints depends on the a
 
 ### 1. Browser Sessions (Authenticating Proxy & Local Dev)
 
-- **Proxy authentication**: A trusted authenticating proxy forwards `X-Forwarded-User` and `X-Forwarded-Email` headers to the application. Users listed in `ADMIN_USERS` (or when `ADMIN_USERS=*`) are granted **Admin** privileges. The application trusts these headers, so the proxy must replace any client-supplied values and direct access to the application port must be blocked. Browser users do not need API keys.
+- **Proxy authentication**: A trusted authenticating proxy forwards `X-Forwarded-User` and `X-Forwarded-Email` headers to the application. Users listed in `ADMIN_USERS` (or when `ADMIN_USERS=*`) are granted **Admin** privileges. The application only accepts forwarded identity from a trusted source — loopback by default (the auth-proxy sidecar) or addresses configured in `AUTH_TRUSTED_PROXY_CIDRS` — and strips these headers from untrusted requests. Direct access to the application port therefore falls back to API-key authentication. Browser users do not need API keys.
 - **Local Development**: When running locally with `make dev` or setting `AUTH_TEST_MODE=true` / `DEV_ADMIN_OVERRIDE=true`, requests are automatically granted access without needing proxy sidecars or API keys.
 
 ### 2. Programmatic & Machine-to-Machine (M2M) Access

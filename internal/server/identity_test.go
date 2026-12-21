@@ -173,6 +173,7 @@ func TestAuthenticateRequest_DevAdminOverride(t *testing.T) {
 func TestAuthenticateRequest_ForwardedIdentity_Admin(t *testing.T) {
 	cfg := AuthConfig{AdminUsers: []string{"alice"}}
 	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "alice")
 	r.Header.Set("X-Forwarded-Email", "alice@example.com")
 
@@ -191,6 +192,7 @@ func TestAuthenticateRequest_ForwardedIdentity_Admin(t *testing.T) {
 func TestAuthenticateRequest_ForwardedIdentity_NonAdmin(t *testing.T) {
 	cfg := AuthConfig{AdminUsers: []string{"alice"}}
 	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "bob")
 	r.Header.Set("X-Forwarded-Email", "bob@example.com")
 
@@ -241,6 +243,93 @@ func TestAuthenticateRequest_APIKey(t *testing.T) {
 	}
 	if keys := identityKeys(id, nil); len(keys) != 0 {
 		t.Errorf("unscoped API key label must not be looked up in LDAP, got %v", keys)
+	}
+}
+
+func TestAuthenticateRequest_ForwardedIdentity_UntrustedSourceIgnored(t *testing.T) {
+	cfg := AuthConfig{AdminUsers: []string{"alice"}}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "203.0.113.10:1234"
+	r.Header.Set("X-Forwarded-User", "alice")
+	r.Header.Set("X-Forwarded-Email", "alice@example.com")
+
+	id, err := authenticateRequest(r, nil, cfg)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if id.Known() || id.HasRole("admin") {
+		t.Errorf("untrusted forwarded identity must be ignored, got %+v", id)
+	}
+	if got := r.Header.Get("X-Forwarded-User"); got != "" {
+		t.Errorf("untrusted X-Forwarded-User was not stripped: %q", got)
+	}
+	if got := r.Header.Get("X-Forwarded-Email"); got != "" {
+		t.Errorf("untrusted X-Forwarded-Email was not stripped: %q", got)
+	}
+}
+
+func TestAuthenticateRequest_ForwardedIdentity_TrustedProxyCIDR(t *testing.T) {
+	prefixes, err := ParseTrustedProxyCIDRs("203.0.113.0/24")
+	if err != nil {
+		t.Fatalf("ParseTrustedProxyCIDRs: %v", err)
+	}
+	cfg := AuthConfig{AdminUsers: []string{"alice"}, TrustedProxyCIDRs: prefixes}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "203.0.113.10:1234"
+	r.Header.Set("X-Forwarded-User", "alice")
+	r.Header.Set("X-Forwarded-Email", "alice@example.com")
+
+	id, err := authenticateRequest(r, nil, cfg)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if !id.IsAdmin || id.Username != "alice" {
+		t.Errorf("expected trusted forwarded identity for alice, got %+v", id)
+	}
+}
+
+func TestAuthenticateRequest_UntrustedForwardedFallsBackToAPIKey(t *testing.T) {
+	ctx := context.Background()
+	store := database.NewMemStore()
+	_, err := store.CreateAPIKey(ctx, "viewer-bot", database.HashAPIKey("valid-user-key"), false, "")
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "203.0.113.10:1234"
+	r.Header.Set("X-Forwarded-User", "alice")
+	r.Header.Set("X-Forwarded-Email", "alice@example.com")
+	r.Header.Set("X-API-Key", "valid-user-key")
+
+	id, err := authenticateRequest(r, store, AuthConfig{AdminUsers: []string{"alice"}})
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if !id.IsAPIKey || id.Username != "viewer-bot" || id.IsAdmin {
+		t.Errorf("expected API-key identity after ignoring untrusted headers, got %+v", id)
+	}
+	if got := r.Header.Get("X-Forwarded-User"); got != "" {
+		t.Errorf("untrusted X-Forwarded-User was not stripped: %q", got)
+	}
+}
+
+func TestParseTrustedProxyCIDRs(t *testing.T) {
+	prefixes, err := ParseTrustedProxyCIDRs("127.0.0.1/32, 192.0.2.0/24, 2001:db8::/32")
+	if err != nil {
+		t.Fatalf("ParseTrustedProxyCIDRs: %v", err)
+	}
+	if len(prefixes) != 3 {
+		t.Fatalf("expected 3 prefixes, got %d: %v", len(prefixes), prefixes)
+	}
+	if got := prefixes[1].String(); got != "192.0.2.0/24" {
+		t.Errorf("prefixes[1] = %q, want 192.0.2.0/24", got)
+	}
+
+	for _, value := range []string{"not-an-ip", "0.0.0.0/0", "::/0", "192.0.2.0/33"} {
+		if _, err := ParseTrustedProxyCIDRs(value); err == nil {
+			t.Errorf("ParseTrustedProxyCIDRs(%q) succeeded, want error", value)
+		}
 	}
 }
 

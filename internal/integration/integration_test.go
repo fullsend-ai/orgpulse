@@ -992,6 +992,7 @@ func TestRESTAPI_ForwardedIdentity(t *testing.T) {
 
 func doRequest(handler http.Handler, method, path string, body io.Reader, apiKey string) (int, string) {
 	req := httptest.NewRequest(method, path, body)
+	req.RemoteAddr = "127.0.0.1:1234"
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -1005,6 +1006,7 @@ func doRequest(handler http.Handler, method, path string, body io.Reader, apiKey
 
 func doRequestWithHeaders(handler http.Handler, method, path string, body io.Reader, headers map[string]string) (int, string) {
 	req := httptest.NewRequest(method, path, body)
+	req.RemoteAddr = "127.0.0.1:1234"
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

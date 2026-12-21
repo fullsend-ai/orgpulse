@@ -444,6 +444,7 @@ func TestAIGenerate_RequiresAdmin(t *testing.T) {
 	store := database.NewMemStore()
 	srv := New(0, false, fstest.MapFS{}, nil, store, nil, FrontendConfig{}, nil, AIAssistConfig{APIKey: "k", BaseURL: "http://127.0.0.1:1"}, nil, nil, "")
 	r := httptest.NewRequest("POST", "/api/v1/ai/generate", strings.NewReader(`{"prompt":"x"}`))
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-User", "bob")
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, r)

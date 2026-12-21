@@ -319,6 +319,7 @@ func doAs(handler http.Handler, user, method, path, body string) (int, string) {
 		reader = strings.NewReader(body)
 	}
 	req := httptest.NewRequest(method, path, reader)
+	req.RemoteAddr = "127.0.0.1:1234"
 	if user != "" {
 		req.Header.Set("X-Forwarded-User", user)
 		req.Header.Set("X-Forwarded-Email", user+"@example.com")

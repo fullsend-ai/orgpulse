@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/fullsend-ai/orgpulse/internal/database"
@@ -90,8 +93,8 @@ func emailLocalPart(email string, domains []string) (string, bool) {
 	return "", false
 }
 
-// identityFromRequest reads the identity the ose-oauth-proxy-rhel9 sidecar
-// forwards on every request it has already authenticated.
+// identityFromRequest reads the identity the auth-proxy sidecar forwards on
+// every request it has already authenticated.
 func identityFromRequest(r *http.Request) Identity {
 	return Identity{
 		Username: strings.TrimSpace(r.Header.Get("X-Forwarded-User")),
@@ -112,6 +115,97 @@ type AuthConfig struct {
 	// Rover directory to these domains (AUTH_EMAIL_DOMAINS). Empty keeps the
 	// legacy behaviour of matching the prefix of any domain.
 	EmailDomains []string
+	// TrustedProxyCIDRs are additional addresses allowed to supply forwarded
+	// identity headers (AUTH_TRUSTED_PROXY_CIDRS). Loopback is always trusted;
+	// the auth-proxy sidecar reaches the app over loopback.
+	TrustedProxyCIDRs []netip.Prefix
+}
+
+// ParseTrustedProxyCIDRs parses a comma-separated list of IP addresses or CIDR
+// prefixes for AUTH_TRUSTED_PROXY_CIDRS. An empty value returns nil.
+func ParseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	var res []netip.Prefix
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if strings.Contains(part, "/") {
+			prefix, err := netip.ParsePrefix(part)
+			if err != nil {
+				return nil, fmt.Errorf("invalid CIDR %q: %w", part, err)
+			}
+			prefix = prefix.Masked()
+			if prefix.Bits() == 0 {
+				return nil, fmt.Errorf("refusing to trust every address: %q", part)
+			}
+			res = append(res, prefix)
+			continue
+		}
+		addr, err := netip.ParseAddr(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid IP address %q: %w", part, err)
+		}
+		addr = addr.WithZone("").Unmap()
+		res = append(res, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return res, nil
+}
+
+// remoteAddrIP extracts the source IP from an http.Request RemoteAddr.
+func remoteAddrIP(remoteAddr string) (netip.Addr, bool) {
+	host := remoteAddr
+	if parsed, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		host = parsed
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.WithZone("").Unmap(), true
+}
+
+// forwardedIdentityTrusted reports whether forwarded identity headers may be
+// trusted for this request. The auth-proxy sidecar connects over loopback; any
+// other source is untrusted unless explicitly listed in
+// AUTH_TRUSTED_PROXY_CIDRS.
+func forwardedIdentityTrusted(r *http.Request, cfg AuthConfig) bool {
+	addr, ok := remoteAddrIP(r.RemoteAddr)
+	if !ok {
+		return false
+	}
+	if addr.IsLoopback() {
+		return true
+	}
+	for _, prefix := range cfg.TrustedProxyCIDRs {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// stripForwardedIdentityHeaders removes identity headers from untrusted
+// requests so downstream code cannot mistake them for an authenticated
+// identity.
+func stripForwardedIdentityHeaders(r *http.Request) {
+	for _, name := range []string{
+		"X-Forwarded-User",
+		"X-Forwarded-Email",
+		"X-Forwarded-Groups",
+		"X-Forwarded-Preferred-Username",
+		"X-Forwarded-Access-Token",
+		"X-Auth-Request-User",
+		"X-Auth-Request-Email",
+		"X-Auth-Request-Groups",
+		"X-Auth-Request-Access-Token",
+	} {
+		r.Header.Del(name)
+	}
 }
 
 // ParseAdminUsers splits a comma-separated string of usernames into a slice.
@@ -135,6 +229,13 @@ func ParseAdminUsers(s string) []string {
 // 4. API Key Auth
 // 5. Anonymous Fallback
 func authenticateRequest(r *http.Request, store database.ConfigStore, cfg AuthConfig) (Identity, error) {
+	// Forwarded identity headers are only trusted from the auth proxy. Strip
+	// them from untrusted requests so the direct API route cannot be used to
+	// impersonate a user.
+	if !forwardedIdentityTrusted(r, cfg) {
+		stripForwardedIdentityHeaders(r)
+	}
+
 	// 1. Dev Admin Override
 	if cfg.DevAdminOverride {
 		fwdUser := strings.TrimSpace(r.Header.Get("X-Forwarded-User"))
@@ -175,7 +276,8 @@ func authenticateRequest(r *http.Request, store database.ConfigStore, cfg AuthCo
 		}, nil
 	}
 
-	// 3. Forwarded Identity from OAuth Proxy
+	// 3. Forwarded Identity from the auth proxy (trusted sources only; headers
+	// were stripped above for untrusted requests).
 	fwdUser := strings.TrimSpace(r.Header.Get("X-Forwarded-User"))
 	fwdEmail := strings.TrimSpace(r.Header.Get("X-Forwarded-Email"))
 	if fwdUser != "" || fwdEmail != "" {
